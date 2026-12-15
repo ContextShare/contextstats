@@ -1,11 +1,13 @@
 {
   "id": "contextstats",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "contract": "stats.forest.v1",
+  "additional_contracts": ["stats.timeline.v1"],
   "core": ">=0.4.34 <0.5.0",
   "scopes": [],
   "exports": [
-    "layoutForest"
+    "layoutForest",
+    "buildTimeline"
   ],
   "health": "Import the packed module and check the listed functions.",
   "disabled": "Use existing profile totals and the session message list."

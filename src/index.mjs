@@ -1,3 +1,5 @@
+export { buildTimeline } from './timeline.mjs';
+
 // Rows run from future work at the top to completed work near the bottom.
 // Unclassified work has its own band, outside that progression.
 const bands = new Map([

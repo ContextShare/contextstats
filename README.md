@@ -1,7 +1,35 @@
 # @contextshare/contextstats
 
-Version 0.1.0 provides a deterministic task forest for a diagram and its
-text outline. It runs offline as JavaScript ESM with no dependencies.
+Version 0.2.0 builds task forests and session timelines. It runs offline as
+JavaScript ESM with no dependencies.
+
+## Session timeline
+
+```js
+import { buildTimeline } from '@contextshare/contextstats/timeline';
+
+const timeline = buildTimeline(
+  [{id:'m1', ordinal:1, role:'user', providerTimestamp:'2026-01-01T12:00:00Z'}],
+  [{key:'a', kind:'model', message_id:'m1', sequence:2, state:'complete',
+    start_ms:1767268800100, end_ms:1767268800950, usage:{input:120,cached:60,output:14}}]
+);
+// The model row points to m1. The request used 134 tokens, including 60 cached.
+```
+
+Supply a single authorized session and its visible, deduplicated events.
+The [types](src/timeline.d.mts) specify every field. Each event points to a
+message for navigation. A tool or model row linked to a user message does
+not add its tokens to that message. Round totals count each reported leaf
+once. Cached input and reasoning output are already included in their parent
+counts. Missing measurements stay `null`, including durations of point events.
+
+`elapsedMs` spans the earliest and latest measurements. `activeMs` counts the
+union of measured turn intervals, so overlap and time between turns are never
+added twice. Earlier records without explicit turn boundaries group by user
+prompt for display only. The projection does not retain prompts, tool
+arguments, outputs, paths or URLs. It ignores events with missing anchors.
+
+## Task forest
 
 ```js
 import { layoutForest } from '@contextshare/contextstats';
