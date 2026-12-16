@@ -1,4 +1,5 @@
 export { buildTimeline } from './timeline.mjs';
+export { buildActivity, inRange, coverageMs } from './activity.mjs';
 
 // Rows run from future work at the top to completed work near the bottom.
 // Unclassified work has its own band, outside that progression.

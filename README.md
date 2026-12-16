@@ -1,6 +1,6 @@
 # @contextshare/contextstats
 
-Version 0.2.0 builds task forests and session timelines. It runs offline as
+Version 0.3.0 builds task forests and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session timeline
@@ -28,6 +28,22 @@ union of measured turn intervals, so overlap and time between turns are never
 added twice. Earlier records without explicit turn boundaries group by user
 prompt for display only. The projection does not retain prompts, tool
 arguments, outputs, paths or URLs. It ignores events with missing anchors.
+
+## Activity by action
+
+Pass a timeline to `buildActivity(timeline, {round, decisionWaits})`.
+Omit `round` for the whole session. Pass only authorized decision intervals,
+with numeric `start_ms` and `end_ms` and no identifying fields. These
+intervals have no message association. A turn view only shows the portion
+inside its measured boundaries.
+
+`coverageMs(events, range)` counts overlapping intervals once within the
+millisecond range `[start, end]`. `inRange(event, range)` selects intersecting
+spans and includes point markers on the boundaries. The session and turn
+summaries keep token totals intact when the visible range changes.
+Turn envelopes and usage timestamps do not explain how the time was spent.
+Gaps are unmeasured unless the source explicitly marked idle time.
+Events without timestamps remain available for inspection outside the time axis.
 
 ## Task forest
 

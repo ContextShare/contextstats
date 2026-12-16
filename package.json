@@ -1,6 +1,6 @@
 {
   "name": "@contextshare/contextstats",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Build a session waterfall and task forest from authorized messages and measurements.",
   "private": true,
   "type": "module",
@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.mjs",
     "./timeline": "./src/timeline.mjs",
+    "./activity": "./src/activity.mjs",
     "./component.json": "./component.json"
   },
   "files": [
