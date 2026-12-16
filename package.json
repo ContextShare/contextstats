@@ -1,7 +1,7 @@
 {
   "name": "@contextshare/contextstats",
-  "version": "0.3.0",
-  "description": "Build a session waterfall and task forest from authorized messages and measurements.",
+  "version": "0.4.0",
+  "description": "Build session timelines and task forest or branch layouts from authorized snapshots.",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,6 +11,7 @@
     ".": "./src/index.mjs",
     "./timeline": "./src/timeline.mjs",
     "./activity": "./src/activity.mjs",
+    "./branches": "./src/branches.mjs",
     "./component.json": "./component.json"
   },
   "files": [
