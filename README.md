@@ -1,6 +1,6 @@
 # @contextshare/contextstats
 
-Version 0.4.0 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.4.1 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session timeline
@@ -80,9 +80,10 @@ console.log(tree.nodes.map(({ id, x, y }) => [id, x, y]));
 // [['main', 0, 0], ['draft', 0, 1], ['edit', 0, -2], ['review', 0, -1]]
 ```
 
-`layoutBranches` is also available from the package root. It has the same
-[input and result types](src/branches.d.mts) as `layoutForest`. Only the
-coordinates differ.
+`layoutBranches` is also available from the package root. It accepts the
+same task and reference arrays as `layoutForest` and an optional third
+argument for compact branches. Both return the same [fields](src/branches.d.mts).
+The default branch layout keeps whole rows for each generation.
 
 - Every root sits on `y = 0`, regardless of its status. Each other node
   uses `y = depth` when complete and `y = -depth` otherwise. A reopened
@@ -95,6 +96,33 @@ coordinates differ.
   by the card size plus a gap, and offset the vertical origin to allow for
   negative rows. Use `hierarchy` for ancestry. A link can cross the baseline
   and pass multiple rows, so route lines around occupied cells.
+
+### Compact branches
+
+```js
+const compact = layoutBranches([
+  { id: 'root' },
+  { id: 'a', parent_id: 'root', round_count: 90 },
+  { id: 'b', parent_id: 'root', round_count: 10 },
+  { id: 'c', parent_id: 'a', round_count: 0 },
+], [], { compact: true });
+// Signed heights in preorder are 0, -1.9, -3 and -1.1.
+```
+
+Each depth `d` uses distances from `2d - 1` through `2d` on its side of
+the baseline. A recorded round adds 0.01 units up to 100 rounds. Equal
+heights stagger by up to 0.12 units while preserving the order of distinct
+heights. The next generation starts at least one full unit farther out.
+
+Supply a nonnegative safe integer for `round_count`, or omit it or use
+`null` for unmeasured tasks. These tasks alternate positions in stable
+preorder. Keep the source measurement for display. The output carries
+coordinates only and adds no measurement fields.
+
+Scale each cell to 56 × 104 pixels for 24px points and 196px root cards.
+Roots stay at least four columns apart. Neighbors with enough vertical
+clearance use half a column, keeping room for 48px touch targets at 100%
+zoom. Leave extra space for any expanded labels in the renderer.
 
 ## Task layout API
 
