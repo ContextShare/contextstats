@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { layoutForest } from '../src/index.mjs';
+import { layoutBranches, layoutForest } from '../src/index.mjs';
 
 test('empty scope yields no nodes, counts, or references to absent tasks', () => {
   assert.deepEqual(layoutForest([], [{ from: 'x', to: 'y', type: 'dependency' }]), {
@@ -50,6 +50,20 @@ test('references can share a source, span trees, and cycle without affecting tra
   assert.deepEqual(forest.references, [
     { ...edges[0], revision: null }, edges[4], edges[3], edges[2], { ...edges[1], revision: null },
   ]);
+});
+
+test('approved task bridges keep their direction and do not join separate roots', () => {
+  const tasks = [{ id: 'a' }, { id: 'b' }, { id: 'child', parent_id: 'a' }];
+  const bridge = { from: 'b', to: 'child', type: 'task_bridge', revision: null };
+  const reverse = { ...bridge, from: 'child', to: 'b' };
+  for (const layout of [layoutForest, layoutBranches]) {
+    const graph = layout(tasks, [bridge, reverse, bridge, { ...bridge, from: 'hidden' }]);
+    assert.deepEqual(graph.references, [bridge, reverse]);
+    assert.deepEqual(graph.roots, ['a', 'b']);
+    assert.deepEqual(graph.nodes, layout(tasks).nodes);
+    assert.deepEqual(graph.hierarchy, layout(tasks).hierarchy);
+    assert.deepEqual(layout(tasks.slice(0, 2), [bridge]).references, []);
+  }
 });
 
 test('a withdrawn parent or target leaves no dangling ID, private label, preview or count', () => {
