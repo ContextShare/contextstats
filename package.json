@@ -1,6 +1,6 @@
 {
   "name": "@contextshare/contextstats",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Build session timelines and task forest or branch layouts from authorized snapshots.",
   "private": true,
   "type": "module",

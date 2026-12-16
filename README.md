@@ -141,8 +141,11 @@ determine who can see a task. It never reads a database or changes tasks.
   reopened task or leave it unclassified. `completed: false` conflicts with
   `status: 'completed'`.
 - Directed references connect a source task `from` to a consumer task `to`.
-  Their `type` is `inherited_brief`, `cited_decision`, `source_session` or
-  `dependency`. Use `linked_session` for an explicit undirected relationship
+  Their `type` is `inherited_brief`, `cited_decision`, `source_session`,
+  `dependency` or `task_bridge`. Core supplies only current, approved bridges
+  from the source to the reader. A bridge indicates permission to request
+  history. It provides no evidence of a read and changes no parentage.
+  Use `linked_session` for an explicit undirected relationship
   between two visible tasks via their sessions. Supply task IDs only. The
   smaller string ID comes first in the result, so reversed copies collapse.
   The layout never infers links from source content or task names.
