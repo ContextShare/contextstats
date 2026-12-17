@@ -1,6 +1,6 @@
 # @contextshare/contextstats
 
-Version 0.4.1 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.4.2 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session timeline
