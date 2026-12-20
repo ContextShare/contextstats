@@ -1,3 +1,4 @@
+import { oidcMember } from '@/lib/oidc-access';
 import { sql } from 'drizzle-orm';
 import { componentAvailable } from '../component-settings';
 import { db } from '../db';
@@ -14,9 +15,8 @@ type Aggregate = Omit<ContextUsage, 'days' | 'status' | 'reasons'> & Record<Cont
 export async function readContextUsage(ownerId: string, cookieHash: string, scope: Scope)
   : Promise<ContextUsage | {disabled: true}> {
   return db.transaction(async tx => {
-    const group = process.env.PCP_OIDC_REQUIRED_GROUP;
     const [owner] = await tx.execute<{permitted: boolean; enabled: boolean}>(sql`
-      SELECT ${group ? sql`(u.is_admin OR u.groups_json @> ${JSON.stringify([group])}::text::jsonb)` : sql`true`} AS permitted,
+      SELECT ${oidcMember()} AS permitted,
         u.component_preferences->'contextstats' IS DISTINCT FROM 'false'::jsonb AS enabled
       FROM users u JOIN web_sessions w ON w.user_id=u.id
       WHERE u.id=${ownerId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()`);

@@ -1,3 +1,4 @@
+import { oidcMember } from '@/lib/oidc-access';
 import { sql } from 'drizzle-orm';
 import { decisionWaitsBySession, sessionsWithDecisions } from '@features/approval/stats';
 import { componentAvailable } from '../component-settings';
@@ -16,9 +17,8 @@ type Report = Omit<StatsOverview,'days' | 'limit' | 'order' | 'sort'>;
 export async function readStatsOverview(actor: Personal, cookieHash: string, days: StatsOverview['days'], paging: StatsPage)
   : Promise<StatsOverview | {disabled: true}> {
   return db.transaction(async tx => {
-    const group = process.env.PCP_OIDC_REQUIRED_GROUP;
     const [owner] = await tx.execute<{permitted: boolean; enabled: boolean}>(sql`
-      SELECT ${group ? sql`(u.is_admin OR u.groups_json @> ${JSON.stringify([group])}::text::jsonb)` : sql`true`} AS permitted,
+      SELECT ${oidcMember()} AS permitted,
         u.component_preferences->'contextstats' IS DISTINCT FROM 'false'::jsonb AS enabled
       FROM users u JOIN web_sessions w ON w.user_id=u.id
       WHERE u.id=${actor.userId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()`);

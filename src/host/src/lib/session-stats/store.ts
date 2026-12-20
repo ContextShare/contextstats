@@ -1,3 +1,4 @@
+import { oidcMember } from '@/lib/oidc-access';
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -18,11 +19,6 @@ const conflict = () => new LifecycleError('STATS_EVENT_CONFLICT');
 
 // Match plugin authentication and the personal report. JSONB containment
 // matches an exact array member, including punctuation in a configured name.
-function membership(group: string) {
-  return sql`(u.is_admin OR (jsonb_typeof(u.groups_json)='array'
-    AND u.groups_json @> ${JSON.stringify([group])}::text::jsonb))`;
-}
-
 async function anchorIds(tx: LifecycleTx, sessionId: string, keys: string[]) {
   const originals = await tx.select({id: messages.id, key: messages.externalMessageId}).from(messages)
     .where(and(eq(messages.sessionId, sessionId), inArray(messages.externalMessageId, keys))).for('share');
@@ -97,12 +93,9 @@ export async function recordSessionStats(instance: Connection, body: StatsUpload
     if (!await statsEnabled(instance.ownerUserId, tx)) throw new LifecycleError('STATS_DISABLED');
     // statsEnabled holds the user's settings row FOR SHARE through commit.
     // Membership can have changed while the request body was being read.
-    const group = process.env.PCP_OIDC_REQUIRED_GROUP;
-    if (group) {
-      const [current] = await tx.execute(sql`SELECT 1 FROM users u
-        WHERE u.id=${instance.ownerUserId} AND ${membership(group)}`);
-      if (!current) throw new LifecycleError('INSTANCE_CREDENTIAL_REJECTED', 401);
-    }
+    const [current] = await tx.execute(sql`SELECT 1 FROM users u
+      WHERE u.id=${instance.ownerUserId} AND ${oidcMember()}`);
+    if (!current) throw new LifecycleError('INSTANCE_CREDENTIAL_REJECTED', 401);
     const adapter = body.adapter ?? 'codex';
     const session = await resolveLifecycleSession(tx, instance, {native_id: body.native_id, adapter});
     const native = adapter === 'codex' ? body.native_id.toLowerCase() : body.native_id;
@@ -160,9 +153,8 @@ export async function readSessionStats(actor: UiActor, sessionId: string, after?
     if (!await statsEnabled(actor.userId, tx)) return {events: [], next: null, disabled: true};
     if (actor.kind === 'user') {
       if (!cookieHash) throw new LifecycleError('SESSION_EXPIRED', 401);
-      const group = process.env.PCP_OIDC_REQUIRED_GROUP;
       const [account] = await tx.execute<{permitted: boolean}>(sql`
-        SELECT u.is_admin=${actor.isAdmin} AND ${group ? membership(group) : sql`true`} AS permitted
+        SELECT u.is_admin=${actor.isAdmin} AND ${oidcMember()} AS permitted
         FROM users u JOIN web_sessions w ON w.user_id=u.id
         WHERE u.id=${actor.userId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()
         FOR SHARE OF w`);

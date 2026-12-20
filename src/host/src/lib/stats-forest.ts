@@ -15,6 +15,7 @@ export type ForestTask = {
   health: ForestHealth;
   projects: Array<{id: string; name: string}>;
   updated_at: string;
+  last_activity_at?: string | null;
 };
 
 export type ForestReference = {

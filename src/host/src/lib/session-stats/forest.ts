@@ -1,3 +1,4 @@
+import { oidcMember } from '@/lib/oidc-access';
 import { sql } from 'drizzle-orm';
 import { componentAvailable } from '../component-settings';
 import { db } from '../db';
@@ -63,6 +64,7 @@ function referencesFor(rows: TaskRow[], links: Link[]): ForestReference[] {
 // multiplies counts. Each lateral scan uses the session prefix of its key.
 const taskSignals = sql`
   SELECT DISTINCT ON (e.task_id) e.task_id,
+    greatest(e.last_active,p.seen_at) AS last_activity_at,
     sum(r.measured) OVER (PARTITION BY e.task_id)::float8 AS round_count,
     CASE WHEN p.working THEN 'working'
       WHEN r.state='complete' THEN 'turn_complete'
@@ -99,9 +101,8 @@ const taskSignals = sql`
 // that context was used. No transcript, event payload or link label is read.
 export async function readStatsForest(actor: Personal, cookieHash: string): Promise<StatsForest | {disabled: true}> {
   return db.transaction(async tx => {
-    const group = process.env.PCP_OIDC_REQUIRED_GROUP;
     const [owner] = await tx.execute<{permitted: boolean; enabled: boolean; admin: boolean}>(sql`
-      SELECT ${group ? sql`(u.is_admin OR u.groups_json @> ${JSON.stringify([group])}::text::jsonb)` : sql`true`} AS permitted, u.is_admin AS admin,
+      SELECT ${oidcMember()} AS permitted, u.is_admin AS admin,
         u.component_preferences->'contextstats' IS DISTINCT FROM 'false'::jsonb AS enabled
       FROM users u JOIN web_sessions w ON w.user_id=u.id
       WHERE u.id=${actor.userId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()`);
@@ -152,7 +153,7 @@ export async function readStatsForest(actor: Personal, cookieHash: string): Prom
       )
       SELECT t.id, t.title, t.personal, parent.id AS parent_id, t.completed, t.updated_at,
         t.parent_id IS NOT NULL AND parent.personal IS NOT TRUE AS cut,
-        coalesce(s.n,0) AS session_count, g.round_count, coalesce(g.health,'unmeasured') AS health,
+        coalesce(s.n,0) AS session_count, g.round_count, g.last_activity_at, coalesce(g.health,'unmeasured') AS health,
         CASE WHEN ${showImports} AND s.n IS NULL THEN (
           SELECT jsonb_build_object(
             'direct',count(*),
@@ -193,9 +194,10 @@ export async function readStatsForest(actor: Personal, cookieHash: string): Prom
         WHERE a.task_id<>b.task_id
       ORDER BY 1,2,3`);
 
-    const tasks: ForestTask[] = rows.map(({id, title, parent_id, completed, session_count, round_count, health, projects, updated_at, personal, binding}) => ({
+    const tasks: ForestTask[] = rows.map(({id, title, parent_id, completed, session_count, round_count, health, projects, updated_at, last_activity_at, personal, binding}) => ({
       ...(!personal ? {legacy: true as const} : {}),
       ...(binding ? {binding} : {}),
+      last_activity_at: last_activity_at ? new Date(last_activity_at).toISOString() : null,
       id, title, parent_id, completed, session_count, round_count, health, projects, updated_at: new Date(updated_at).toISOString(),
     }));
     const references = referencesFor(rows.filter(row => row.personal), links);
