@@ -1,7 +1,7 @@
 {
   "name": "@contextshare/contextstats",
-  "version": "0.4.2",
-  "description": "Build session timelines and task forest or branch layouts from authorized snapshots.",
+  "version": "0.5.0",
+  "description": "Stats owns the task forest, timelines, session charts, reports and measurement API.",
   "private": true,
   "type": "module",
   "engines": {

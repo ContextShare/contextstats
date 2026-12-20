@@ -1,8 +1,12 @@
 {
   "id": "contextstats",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "contract": "stats.forest.v1",
-  "additional_contracts": ["stats.timeline.v1", "stats.activity.v1", "stats.branches.v1"],
+  "additional_contracts": [
+    "stats.timeline.v1",
+    "stats.activity.v1",
+    "stats.branches.v1"
+  ],
   "core": ">=0.4.34 <0.5.0",
   "scopes": [],
   "exports": [
@@ -14,5 +18,9 @@
     "coverageMs"
   ],
   "health": "Import the packed module and check the listed functions.",
-  "disabled": "Use existing profile totals and the session message list."
+  "disabled": "Use existing profile totals and the session message list.",
+  "integration": {
+    "contract": "contextshare.host.v1",
+    "core": ">=0.4.52 <0.5.0"
+  }
 }
