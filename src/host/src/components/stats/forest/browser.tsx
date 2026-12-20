@@ -66,7 +66,7 @@ export function ForestBrowser({data,refresh}: {data: StatsForest; refresh:()=>vo
     {filter && <p className={quiet+' px-4 pb-2 text-xs'} role="status">
       Showing {model.nodes.length} of {data.tasks.length} tasks, including this project’s parent tasks.
     </p>}
-    <BindingReview key={filter} {...actions} />
+    <BindingReview key={filter} {...actions} refresh={refresh} />
     {reviewing && <BindingDialog key={reviewing.id} task={reviewing} close={()=>setReview(undefined)} refresh={refresh} />}
     <Key model={model} context={context} toggle={setContext} />
     <div className={'grid min-w-0 items-start border-t border-slate-200 dark:border-slate-700 ' +

@@ -4,12 +4,12 @@ import { uiAuthHeaders } from '@/lib/client-auth';
 import type { ForestTask } from '@/lib/stats-forest';
 import type { BindingCandidate } from '@/lib/stats-binding';
 import { control, count, field, link, quiet } from '../display';
+import { bindingUrl, changesFor, type Preview } from './recording-operations';
 
-type Preview = {title:string; direct:boolean; candidates:BindingCandidate[]; more:boolean};
 const actionName = (s:BindingCandidate) => s.action==='claim' ? 'Claim as mine' :
   s.action==='restore' ? 'Restore session' : s.source_id ? 'Move session' : 'Link session';
 
-function Recording({item}: {item:BindingCandidate}) {
+export function Recording({item}: {item:BindingCandidate}) {
   return <div className="space-y-1 [overflow-wrap:anywhere]">
     <a target="_blank" rel="noreferrer" href={'/dashboard?session='+encodeURIComponent(item.id)} className={link}>{item.title}</a>
     <p className={quiet+' text-xs'}>{[item.provider,count(item.messages)+' messages',item.unowned ? 'Unowned' : 'Yours',
@@ -28,7 +28,7 @@ export function BindingDialog({task,close,refresh}:{task:ForestTask; close:()=>v
   const [error,setError] = useState('');
   const [saving,setSaving] = useState(false);
   const [result,setResult] = useState('');
-  const url = '/api/v1/stats/forest/'+encodeURIComponent(task.id)+'/bindings';
+  const url = bindingUrl(task.id);
   useEffect(()=>{
     const controller = new AbortController();
     setError('');
@@ -45,7 +45,7 @@ export function BindingDialog({task,close,refresh}:{task:ForestTask; close:()=>v
     setSaving(true);
     try {
       const response = await fetch(url,{method:'POST',headers:{...uiAuthHeaders(),'Content-Type':'application/json'},
-        body:JSON.stringify({action:item.action,session_id:item.id,source_id:item.source_id,revision:item.revision,confirmed:true})});
+        body:JSON.stringify(changesFor(item))});
       if (!response.ok || !(await response.json()).success) throw new Error();
       const needsClaim = item.action==='move' && item.unowned;
       setResult(needsClaim ? 'Session linked. It is still unowned. Claim it below only if this is your recording.'

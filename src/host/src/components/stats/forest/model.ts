@@ -87,8 +87,7 @@ export function makeModel(data: StatsForest, project: string, selected?: string)
     const node = {task, depth: row.depth, x: row.x*pitch.x, y: row.y*pitch.y};
     nodes.push(node);
     if (!node.depth) root = node;
-    if (!first || (first.task.completed && !task.completed) ||
-      (first.task.completed === task.completed && task.updated_at > first.task.updated_at)) {
+    if (!first || moreActive(task, first.task)) {
       first = node;
       firstRoot = root;
     }
@@ -148,8 +147,23 @@ export function makeModel(data: StatsForest, project: string, selected?: string)
 
 export type Model = ReturnType<typeof makeModel>;
 
+// A live reporter outranks older work. Use actual eligible session activity
+// before task edits. Older servers without timestamps keep the previous view.
+function moreActive(a: Node['task'], b: Node['task']) {
+  const live = Number(a.health==='working') - Number(b.health==='working');
+  if (live) return live > 0;
+  const activity = (Date.parse(a.last_activity_at ?? '') || 0) - (Date.parse(b.last_activity_at ?? '') || 0);
+  if (activity) return activity > 0;
+  if (a.completed !== b.completed) return !a.completed;
+  return a.updated_at === b.updated_at ? a.id < b.id : a.updated_at > b.updated_at;
+}
+
 export function fit(model: Model, size: Size, initial = false): Camera {
   const zoom = Math.min(1.12, size.width/model.width, size.height/model.height);
+  if (initial && model.first && (model.first.task.last_activity_at || model.first.task.health==='working')) {
+    const {x, y} = model.first;
+    return {x, y, zoom: Math.min(1.12, size.width/(card.width+20), size.height/(card.height+20))};
+  }
   if (initial && zoom < .72 && model.first) {
     // Keep a readable local neighborhood when fitting thousands of tasks
     // would turn every label into a pixel. Fit remains available on demand.
