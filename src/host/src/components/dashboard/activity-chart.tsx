@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { coverageMs, inRange, type Activity, type Range, type TimedEvent } from '@/lib/stats/activity.mjs';
 import { laneInfo } from './activity-labels';
-import { clock, duration } from './stats-display';
+import { clock, duration, operationName, tokensReported } from './stats-display';
 import { clamp, intervalLabel, packEvents, ratio, sameRange, snapTime, zoomAt } from './stats-window';
 import styles from './session-stats.module.css';
 
@@ -62,8 +62,12 @@ const Track = memo(function Track({lane,view,selection,current,onChoose,width,to
         const item=items[0], cluster=items.length>1, marker=from===to;
         const selected=index===chosen;
         const dim=selection&&!items.some(e=>inRange(e,selection));
-        const name=cluster?items.length+' events':(item.row?.tool || info.label);
-        const label=name+' at '+clock(item.startMs)+(cluster?'':', '+(item.durationMs===null?'Unmeasured':duration(item.durationMs)));
+        const first=item.row?.kind==='tool'?operationName(item.row):null;
+        const name=first?.name??info.label;
+        const tokens=item.row?tokensReported(item.row):'';
+        const label=cluster?items.length+' events · '+info.label+' · first '+name+' at '+clock(item.startMs)
+          : [name+' at '+clock(item.startMs),item.durationMs===null?'Timestamp only':duration(item.durationMs),
+            tokens, first?.sources?.[0]].filter(Boolean).join(' · ');
         return <button type="button" key={item.key} aria-label={label} title={label} aria-pressed={selected}
           data-stats-kind={cluster?'cluster':item.row?.kind??id} data-message-ordinal={cluster?undefined:item.row?.ordinal}
           data-timing={cluster?'cluster':marker?'point':'span'} data-dim={!!dim}

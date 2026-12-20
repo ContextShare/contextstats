@@ -4,12 +4,12 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { BarChart3, ChevronDown, ChevronUp, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { buildActivity, inRange, type ActivityEvent, type DecisionWait, type Range, type TimedEvent } from '@/lib/stats/activity.mjs';
 import type { Timeline, TimelineRow } from '@/lib/stats/timeline.mjs';
-import { clock, duration, type Entry, type Spotlight } from './stats-display';
+import { clock, countReports, duration, matchesEvent, responseTiming, type Entry, type Spotlight } from './stats-display';
 import { TokenBreakdown } from './stats-detail';
 import { ActivityChart } from './activity-chart';
 import { ActivityInspector } from './activity-inspector';
 import { ContextUsagePanel } from '../stats/context-usage';
-import { laneInfo, waiting } from './activity-labels';
+import { waiting } from './activity-labels';
 import { clipDuration, intervalEvents, intervalLabel, sameRange, zoomAt } from './stats-window';
 import styles from './session-stats.module.css';
 
@@ -21,19 +21,32 @@ const timed = (ms: number | null) => ms === null ? 'Unmeasured' : duration(ms);
 
 function Summary({timeline:t, activity, turn}: {timeline:Timeline;activity:ReturnType<typeof buildActivity>;turn?:TimelineRow}) {
   const totals=turn??t;
+  const timing=useMemo(()=>responseTiming(activity.events),[activity]);
+  const counts=useMemo(()=>countReports(t.rows,turn?.round),[t,turn]);
+  const partial=counts.total>0 && counts.total<totals.measured;
   return <details className={styles.summary}>
     <summary>
       <span>Elapsed <strong>{timed(activity.elapsedMs)}</strong></span>
       <span>Timed <strong>{timed(activity.timedMs)}</strong></span>
       <span>Unmeasured <strong>{activity.unmeasuredMs===null?'—':duration(activity.unmeasuredMs)}</strong></span>
-      <span>Tokens <strong>{totals.usage.total?.toLocaleString()??'Unmeasured'}</strong></span>
+      <span>Tokens <strong>{totals.usage.total?.toLocaleString()??'Unmeasured'}</strong>{partial?' (partial)':''}</span>
       <span>{turn?'Turn '+turn.round:t.rounds.toLocaleString()+(t.rounds===1?' turn':' turns')}</span>
       <ChevronDown size={14} aria-hidden />
     </summary>
     <p>{turn?'Turn':'Session'} totals stay fixed as you zoom. Timed actions count overlapping intervals once.
       {' '}Turn time {timed(turn?turn.durationMs:t.activeMs)} includes waits. Missing durations are unmeasured.</p>
+    {(timing.waits!==null||timing.elapsed!==null)&&<p className={styles.metrics}>
+      {timing.elapsed!==null&&<span>Response time <strong>{duration(timing.elapsed)}</strong></span>}
+      {timing.firstToken!==null&&<span>Model wait <strong>{duration(timing.firstToken)}</strong></span>}
+      {timing.waits!==null&&<span>All recorded waits <strong>{duration(timing.waits)}</strong></span>}
+    </p>}
+    {timing.elapsed!==null&&<p>Response time can include streaming and tools.
+      {' '}{timing.firstToken===null?'No separate request-to-first-token interval was recorded.'
+        :'Model wait measures time to the first token and is included in recorded waits.'}</p>}
     {activity.range&&<p>Start {clock(activity.range[0],true)} · End {clock(activity.range[1],true)} (local time)</p>}
-    <TokenBreakdown usage={totals.usage}/>
+    <p>{totals.measured.toLocaleString()} token {totals.measured===1?'report':'reports'}. Filter by Token reports to inspect each one.
+      {' '}A dash means that counter was absent.</p>
+    <TokenBreakdown usage={totals.usage} counts={counts} reports={totals.measured}/>
     <p>Cached input and reasoning output are already included. A point gives one timestamp.
       Drag across any row to select, scroll to zoom and Shift-scroll to pan. Use Shift and arrow keys on the ruler for millisecond selection.</p>
   </details>;
@@ -79,12 +92,10 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
   const round=turn&&timeline&&turn<=timeline.rounds?turn:null;
   const turnRow=useMemo(()=>round?timeline?.rows.find(e=>e.kind==='round'&&e.round===round):undefined,[round,timeline]);
   const activity=useMemo(()=>timeline?buildActivity(timeline,{round,decisionWaits}):null,[timeline,round,decisionWaits]);
+  const reportedTurns=useMemo(()=>new Set(timeline?.rows.filter(r=>r.kind==='round'&&r.measured).map(r=>r.round)),[timeline]);
   const metadata=useMemo(()=>new Map(entries.map(e=>[e.row.key,e])),[entries]);
-  const matches=useCallback((e:ActivityEvent)=>{
-    if(kind!=='all' && (kind==='wait'?!waiting(e.lane):kind!==e.row?.kind))return false;
-    const term=query.trim().toLowerCase();
-    return !term||[metadata.get(e.key)?.detail, e.row?.state, e.lane, laneInfo[e.lane].label].join(' ').toLowerCase().includes(term);
-  },[query,kind,metadata]);
+  const term=query.trim().toLowerCase();
+  const matches=useCallback((e:ActivityEvent)=>matchesEvent(e,metadata.get(e.key),kind,term),[term,kind,metadata]);
   const lanes=useMemo(()=>activity?.lanes.map(lane=>({...lane,events:lane.events.filter(matches)})).filter(l=>l.events.length)??[],[activity,matches]);
   const unplaced=useMemo(()=>activity?.unplaced.filter(matches)??none,[activity,matches]);
   const domain=activity?.range??null;
@@ -99,8 +110,11 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
       return visible.filter(e=>keys.has(e.key));
     }
     if(group?.kind==='range'&&selection)return intervalEvents(visible,selection);
-    return visible;
-  },[visible,group,selection,unplaced]);
+    // Keep derived gaps out of the step list. A chart click can still inspect a gap.
+    const steps=visible.filter(e=>e.lane!=='unmeasured'&&(kind==='round'||e.lane!=='turns'));
+    if (!sameRange(view,domain)) return steps;
+    return [...steps,...unplaced.filter(e=>kind==='round'||e.lane!=='turns')];
+  },[visible,group,selection,unplaced,view,domain,kind]);
   const selected=useMemo(()=>{
     const match=items.find(e=>e.key===key);
     if(match)return match;
@@ -111,7 +125,7 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
       if(context)return context;
     }
     if(group&&items.length===1)return items[0];
-    return !group?unplaced.find(e=>e.key===key)??null:null;
+    return !group&&key?visible.find(e=>e.key===key)??unplaced.find(e=>e.key===key)??null:null;
   },[key,items,group,unplaced,visible,selection]);
   const longest=useMemo(()=>{
     const measured=selection??view;
@@ -139,6 +153,11 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
   function fit(){setWindow(null);clear()}
   function back(){setKey(null);setInspecting(true)}
   function inspect(e:ActivityEvent){setKey(e.key);setInspecting(true)}
+  function turnReports(n:number){
+    setTurn(n);setKind('tokens');setQuery('');setWindow(null);setRange(null);setGroup(null);setKey(null);
+    setInspecting(true);
+    requestAnimationFrame(()=>scroller.current?.querySelector<HTMLElement>('aside h3')?.focus());
+  }
   function returnToChart(){
     setInspecting(false);
     requestAnimationFrame(()=>{
@@ -248,11 +267,14 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
           {notice&&<p className={styles.notice} role="status">{notice}</p>}
           <div className={styles.filters}>
             <label className={styles.search}><Search size={14} aria-hidden />
-              <input type="search" value={query} maxLength={150} placeholder="Filter" aria-label="Filter session stats"
+              <input type="search" value={query} maxLength={150} placeholder="Command, tool or URL" aria-label="Filter session stats"
                 onChange={e=>{setQuery(e.target.value);clear()}} />
             </label>
             <select aria-label="Event kind" value={kind} onChange={e=>{setKind(e.target.value);clear()}}>
-              <option value="all">All actions</option><option value="wait">Waits</option><option value="tool">Tools</option>
+              <option value="all">All actions</option><option value="tokens">Token reports</option>
+              <option value="wait">Waits</option><option value="tool">Tools</option>
+              <option value="command">Commands</option><option value="web">Web search</option>
+              <option value="tool_to_response">After tool result</option><option value="runner">Code runners</option>
               <option value="model">Model</option><option value="message">Messages</option><option value="round">Turns</option>
             </select>
             {timeline.rounds<=250?<select aria-label="Turn" value={round??0} onChange={e=>{setTurn(Number(e.target.value));fit()}}>
@@ -260,9 +282,11 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
               {Array.from({length:timeline.rounds},(_,i)=><option key={i} value={i+1}>Turn {i+1}</option>)}
             </select>:<input type="number" aria-label="Turn" className={styles.turnNumber} min={1} max={timeline.rounds}
               placeholder="All turns" value={turn||''} onChange={e=>{setTurn(clampTurn(Number(e.target.value),timeline.rounds));fit()}}/>}
+            <button type="button" disabled={!items.length&&!group}
+              onClick={()=>{setRange(null);setGroup(null);setKey(null);setInspecting(true)}}>Event list</button>
             {longest&&<button type="button" onClick={()=>{if(group?.kind!=='range')setGroup(null);inspect(longest)}}>Longest wait</button>}
             {!!unplaced.length&&<button type="button" onClick={()=>{setRange(null);setGroup({kind:'untimed'});setKey(null);setInspecting(true)}}>
-              Unmeasured · {unplaced.length}
+              No timestamp · {unplaced.length}
             </button>}
           </div>
           {view&&domain&&lanes.length>0&&<div className={styles.zoom} data-detail={inspecting&&!selection}>
@@ -280,13 +304,14 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
             <div className={styles.plot}>
               {view&&domain&&lanes.length
                 ? <ActivityChart lanes={lanes} current={selected?.key??null} {...{view,domain,selection,onView,onRange,onChoose}}/>
-                : <p role="status" className={styles.notice}>{unplaced.length?'Unmeasured. No timestamps are available for these events.'
+                : <p role="status" className={styles.notice}>{unplaced.length?'These events have no timestamps. Open the event list to inspect them.'
                   :entries.length?'No events match the current filters.':'Unmeasured. There are no recorded events for this session.'}</p>}
               {lanes.length>0&&<div className={styles.legend}>
                 <span>▬ Duration</span><span>◆ Timestamp</span><span>▧ Unmeasured</span><span>Number · Grouped events</span>
               </div>}
             </div>
-            <ActivityInspector items={items} selected={selected} entries={metadata} selection={selection}
+            <ActivityInspector key={[sessionId,kind,term,round,group?.kind].join('|')} items={items} selected={selected} entries={metadata} selection={selection}
+              reports={selected?.row&&reportedTurns.has(selected.row.round)?turnReports:undefined}
               origin={domain?.[0]??0} grouped={!!group} open={inspect} back={back} returnToChart={returnToChart} jump={choose}/>
           </div>
         </>}

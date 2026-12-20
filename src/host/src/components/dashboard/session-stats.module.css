@@ -38,6 +38,9 @@
 .summary[open] summary {margin-bottom:6px}
 .summary[open] summary svg {transform:rotate(180deg)}
 .summary p {margin:5px 0}
+.metrics {display:flex;gap:4px 14px;flex-wrap:wrap}
+.metrics strong {color:var(--accent)}
+.metrics span {white-space:nowrap}
 .notice {color:var(--muted)}
 .filters,.zoom {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px}
 .filters select,.turnNumber,.search,.filters button,.zoom button,.inspector button {
@@ -129,6 +132,9 @@
 .inspector dd {margin-left:auto;font-weight:550}
 .usage {font-size:11px;margin:8px 0}
 .inspector .jump {margin-top:3px}
+.pages {display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.pages nav {flex:1;gap:3px}
+.pages button {min-width:32px}
 .eventList {margin-top:8px}
 .eventList button {
   width:100%;padding:9px 2px;align-items:stretch;text-align:left;justify-content:flex-start;gap:7px;
@@ -139,6 +145,7 @@
 .eventList button span:first-of-type {flex:1;min-width:0}
 .eventList strong {display:block;font-weight:600}
 .eventList small {display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+.eventList small.tokens {font-weight:600;color:var(--accent)}
 .eventList button span:last-of-type,.eventList button svg {align-self:center;flex-shrink:0}
 @container (max-width:48rem) {
   .workspace {display:block;--compact:1}
