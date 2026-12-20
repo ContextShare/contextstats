@@ -8,7 +8,7 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. Core 0.4.53 or newer in the 0.4
+The plain build excludes these modules. Core 0.4.58 or newer in the 0.4
 series supports this integration.
 
 The original implementation and history through
@@ -19,8 +19,21 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.5.1 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.0 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
+
+## Task forest and connected channels
+
+The forest starts at the most recently active task. A working session
+takes priority, followed by the latest recording activity and then edits
+to the task. The recordings table uses the shared CDK to select tasks,
+review eligible recordings, claim or restore them, and report each result.
+The operation adapter checks each task again before it changes a link.
+
+An enabled direct OpenClaw conversation can submit tool timings and token
+usage together with new messages. The server verifies the linked account,
+consent and message indices before saving measurements. Missing counters
+remain unknown. Enabling Stats never imports older turns.
 
 ## Session timeline
 

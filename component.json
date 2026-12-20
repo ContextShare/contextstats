@@ -1,6 +1,6 @@
 {
   "id": "contextstats",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "contract": "stats.forest.v1",
   "additional_contracts": [
     "stats.timeline.v1",
@@ -21,6 +21,6 @@
   "disabled": "Use existing profile totals and the session message list.",
   "integration": {
     "contract": "contextshare.host.v1",
-    "core": ">=0.4.53 <0.5.0"
+    "core": ">=0.4.58 <0.5.0"
   }
 }
