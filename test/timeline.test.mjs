@@ -119,3 +119,23 @@ test('large sessions stay navigable with stable keys and no input mutation', () 
   assert.equal(new Set(timeline.rows.map(r=>r.key)).size,15000);
   assert.throws(()=>buildTimeline([msg(1),msg(1)]));
 });
+
+test('projects bounded command and web fields without retaining raw arguments, results or query text', () => {
+  const detail = {name:'exec_command',commands:['python -m pytest','npm run dev'],output:'SECRET'};
+  const url = 'https://docs.example.org/guide';
+  const out = buildTimeline([msg(1)],[
+    op('run','tool',1,{tool:'exec_command',detail}),
+    op('web','tool',1,{tool:'web',detail:{name:'web.open_page',sources:[url],query:'SECRET'}}),
+    op('private','tool',1,{tool:'web',detail:{name:'web.search',sources:[url+'?q=SECRET']}}),
+    op('raw','tool',1,{tool:'exec_command',detail:{name:'bash',commands:['echo $SECRET']}}),
+    op('unrelated','model',1,{detail:{name:'read_file'}}),
+  ]);
+  detail.commands.length=0;
+  const value = key => out.rows.find(r=>r.key===key)?.detail;
+  assert.deepEqual(value('tool:run'),{name:'exec_command',commands:['python -m pytest','npm run dev']});
+  assert.deepEqual(value('tool:web'),{name:'web.open_page',sources:[url]});
+  assert.deepEqual(value('tool:private'),{name:'web.search'});
+  assert.deepEqual(value('tool:raw'),{name:'bash'});
+  assert.equal(value('model:unrelated'),undefined);
+  assert.ok(!JSON.stringify(out).includes('SECRET'));
+});

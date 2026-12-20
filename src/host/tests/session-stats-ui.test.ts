@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildActivity } from '../src/lib/stats/activity.mjs';
+import { ActivityInspector } from '../src/components/dashboard/activity-inspector';
+import { StatsDetail, TokenBreakdown } from '../src/components/dashboard/stats-detail';
 import { buildTimeline } from '../src/lib/stats/timeline.mjs';
-import { clock, describeRows, duration, position } from '../src/components/dashboard/stats-display';
+import { clock, countReports, describeRows, duration, matchesEvent, position, responseTiming, tokensReported } from '../src/components/dashboard/stats-display';
 
 const start = Date.UTC(2026, 5, 14);
 const message = { id: 'private-anchor', ordinal: 47, role: 'user' };
@@ -43,5 +48,112 @@ describe('Session stats display', () => {
     expect(timeline.usage.total).toBeNull();
     const unknown = buildTimeline([message]);
     expect(position(unknown.rows[0], unknown)).toBeNull();
+  });
+});
+
+describe('recorded action details', () => {
+  beforeAll(() => { vi.stubGlobal('React', React); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+  const url = 'https://docs.example.org/guide';
+  const base = {message_id:message.id,state:'complete' as const};
+  const timeline = buildTimeline([message], [
+    {...base,key:'model',sequence:1,kind:'model',action:'response_elapsed',start_ms:start,end_ms:start+3000,
+      usage:{input:23,cached:19,output:13,reasoning:2,total:36}},
+    {...base,key:'wait',sequence:2,kind:'model',action:'model_wait',start_ms:start,end_ms:start+500},
+    {...base,key:'command',sequence:3,kind:'tool',tool:'exec_command',start_ms:start+1000,end_ms:start+2000,
+      detail:{name:'bash',commands:['cd','ls','python -m pytest','npm run dev']}},
+    {...base,key:'page',sequence:4,kind:'tool',tool:'web',end_ms:start+3010,
+      detail:{name:'web.open_page',sources:[url]}},
+    {...base,key:'search',sequence:5,kind:'tool',tool:'web',end_ms:start+3030, detail:{name:'web.search'}},
+    {...base,key:'partial',sequence:6,kind:'model',usage:{input:0}},
+  ]);
+  const entries = new Map(describeRows(timeline.rows).map(e => [e.row.key,e]));
+  const activity = buildActivity(timeline);
+  const items = [...activity.events, ...activity.unplaced];
+  function render(key?:string) {
+    return renderToStaticMarkup(React.createElement(ActivityInspector, {
+      items,selected:items.find(e=>e.key===key)??null,entries,selection:null,origin:start,grouped:false,reports:vi.fn(),
+      open:vi.fn(),back:vi.fn(),returnToChart:vi.fn(),jump:vi.fn(),
+    }));
+  }
+
+  it('filters by command or domain, preserves tool names and separates response elapsed from waits', () => {
+    const find = (kind:string,q='') => items.filter(e=>matchesEvent(e,entries.get(e.key),kind,q)).map(e=>e.key);
+    expect(find('command','npm run dev')).toEqual(['tool:command']);
+    expect(find('all','exec_command')).toEqual(['tool:command']);
+    expect(find('web','docs.example.org')).toEqual(['tool:page']);
+    expect(find('tokens')).toEqual(['model:model','model:partial']);
+    expect(find('wait')).toEqual(['model:wait']);
+    const list=render();
+    expect(list).toContain('bash · cd → ls → python -m pytest → npm run dev');
+    expect(list).toContain('36 tokens');
+    expect(list).toContain('0 input');
+    expect(list).toContain('web.open_page');
+    expect(list).toContain('href="'+url+'"');
+    expect(render('tool:command')).toContain('no separate token count');
+    expect(render('tool:command')).toContain('Token reports for turn 1');
+    expect(render('model:model')).toContain('Response time');
+    expect(render('model:model')).toMatch(/Cached <strong>19/);
+    expect(render('model:model')).toMatch(/Reasoning <strong>2/);
+    expect(tokensReported(timeline.rows[0])).toBe('');
+    expect(tokensReported({...timeline.rows[0],kind:'model',usage:{...timeline.usage,total:0}})).toBe('0 tokens');
+  });
+
+  it('renders validated public links in the inspector and transcript without leaking a referrer', () => {
+    const page=entries.get('tool:page')!;
+    for (const html of [render('tool:page'),renderToStaticMarkup(React.createElement(StatsDetail,{entry:page}))]) {
+      expect(html).toContain('href="'+url+'"');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).toContain('no-referrer');
+      expect(html).not.toContain('Unmeasured');
+    }
+    expect(render('tool:page')).toContain('Timestamp only');
+    expect(render('tool:search')).toContain('No public source URL');
+    for (const invalid of ['javascript:alert(1)','http://localhost/','https://secret.internal/path',url+'?key=hidden']) {
+      const html=renderToStaticMarkup(React.createElement(StatsDetail,{entry:{...page,sources:[invalid]}}));
+      expect(html).not.toContain('href=');
+      expect(html).not.toContain(invalid);
+    }
+  });
+
+  it('keeps nested response intervals distinct from overlapping model and user waits', () => {
+    const response=items.find(e=>e.lane==='response_elapsed')!;
+    const wait=items.find(e=>e.lane==='model_wait')!;
+    const times=responseTiming([...items,
+      {...response,startMs:start+250,endMs:start+1250,durationMs:1000},
+      {...wait,lane:'user_wait',startMs:start+200,endMs:start+700,durationMs:500}]);
+    expect(times).toEqual({elapsed:3000,firstToken:500,waits:700});
+    expect(responseTiming([response])).toEqual({elapsed:3000,firstToken:null,waits:null});
+    expect(responseTiming([])).toEqual({elapsed:null,firstToken:null,waits:null});
+  });
+
+  it('marks partial aggregate counters and reports explicit zeros', () => {
+    const counts=countReports(timeline.rows);
+    expect(counts).toEqual({total:1,input:2,output:1,cached:1,reasoning:1});
+    const html=renderToStaticMarkup(React.createElement(TokenBreakdown,{
+      usage:timeline.usage,counts,reports:timeline.measured,
+    }));
+    expect(html).toContain('Total <strong>36</strong> (1 of 2 reports)');
+    expect(html).toContain('Input <strong>23</strong></span>');
+    expect(countReports(timeline.rows,2)).toEqual({total:0,input:0,output:0,cached:0,reasoning:0});
+  });
+
+  it('uses only known tool labels and command names from the shared contract', () => {
+    const command=entries.get('tool:command')!.row;
+    for (const detail of [{name:'privateTool'},{name:'bash',commands:['npm run privateScript']}]) {
+      const entry=describeRows([{...command,detail}])[0];
+      expect(entry.label).toContain('exec_command');
+      expect(entry.detail).not.toContain('private');
+    }
+  });
+
+  it('uses bounded pages for a persistent session with thousands of events', () => {
+    const html=renderToStaticMarkup(React.createElement(ActivityInspector, {
+      items:Array.from({length:5000},(_,i)=>({...items[0],key:String(i)})),selected:null,
+      entries,selection:null,origin:start,grouped:false,open:vi.fn(),back:vi.fn(),returnToChart:vi.fn(),jump:vi.fn(),
+    }));
+    expect(html.match(/<li>/g)).toHaveLength(50);
+    expect(html).toContain('1 of 100');
+    expect(html).toContain('Next event list');
   });
 });

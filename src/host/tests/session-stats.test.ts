@@ -121,4 +121,50 @@ describe('private session statistics contract', () => {
       {usage: {total: 3}}, {usage: {cached: 11}}, {duration_ms: 51}, {start_ms: event.start_ms! + 1},
     ]) expect(mergeStatsEvent(merged, {...event, ...change})).toBeNull();
   });
+  it('accepts safe detail on exact tool records and prevents label replacement', () => {
+    const call: StatsEvent = {...event, kind:'tool', tool:'other'};
+    const named: StatsEvent = {...call, tool:'exec_command', detail:{name:'exec_command', commands:['ls','npm test']}};
+    expect(statsEvent.parse(named)).toEqual(named);
+    for (const pair of [[call, named], [named, call]]) expect(mergeStatsEvent(pair[0], pair[1])).toEqual(named);
+    expect(mergeStatsEvent(named, {...named, detail:{name:'exec_command',commands:['cd']}})).toBeNull();
+    expect(mergeStatsEvent({...call, tool:'web'}, named)).toBeNull();
+    const web: StatsEvent = {...call, tool:'web', detail:{name:'web.open_page',sources:['https://example.org/page']}};
+    expect(recordedEvent(statsRow('s','m',web))).toEqual(web);
+    const restored = {...web, detail:{name:'web.open_page'}};
+    expect(mergeStatsEvent(web, restored)).toEqual(web);
+    expect(mergeStatsEvent(restored, web)).toEqual(web);
+    expect(mergeStatsEvent(web, {...restored,detail:{name:'web.search'}})).toBeNull();
+    expect(mergeStatsEvent(web, {...web,detail:{...web.detail!,sources:['https://example.org/other']}})).toBeNull();
+    for (const name of ['request_user_input_async', 'send_message_to_user_async', 'message_user.request_user_input_async']) {
+      const notice: StatsEvent = {...call,tool:'approval',detail:{name}};
+      expect(mergeStatsEvent(call, notice)).toEqual(notice);
+      expect(mergeStatsEvent(notice, call)).toEqual(notice);
+    }
+    for (const bad of [
+      {...web, tool:'other'}, {...event, detail:named.detail},
+      {...named, detail:{name:'exec_command',commands:['ls /secret']}},
+      {...named, detail:{name:'unsupported-token'}}, {...named,detail:{...named.detail,input:'private'}},
+      ...['http://127.0.0.1/a', 'javascript:alert(1)', 'https://example.org/?token=secret',
+        'https://u:p@example.org/', 'https://example.org/secret/key'].map(url =>
+        ({...web,detail:{name:'web.search',sources:[url]}})),
+    ]) expect(statsEvent.safeParse(bad).success).toBe(false);
+  });
+
+  it('refines a prior token report only with an observed response interval and identical usage', () => {
+    const point: StatsEvent = {...event,kind:'model',start_ms:undefined,end_ms:1_700_000_001_000,
+      state:'complete',usage:{total:3}};
+    const span: StatsEvent = {...point,action:'response_elapsed',start_ms:1_700_000_000_000,end_ms:1_700_000_000_300};
+    expect(mergeStatsEvent(point,span)).toEqual(span);
+    expect(mergeStatsEvent(span,point)).toEqual(span);
+    expect(mergeStatsEvent(point,{...span,usage:{total:4}})).toBeNull();
+    expect(mergeStatsEvent(span,{...span,end_ms:1_700_000_000_301})).toBeNull();
+    expect(statsEvent.safeParse({...span,start_ms:undefined}).success).toBe(false);
+  });
+
+  it('requires a native OpenCode session for OpenCode uploads', () => {
+    const open = {...batch,adapter:'opencode',native_id:'ses_Synthetic123'};
+    expect(statsUpload.parse(open)).toEqual(open);
+    for (const invalid of [{...open,adapter:'codex'},{...open,adapter:undefined},{...batch,adapter:'opencode'},
+      {...batch,adapter:'claude'}]) expect(statsUpload.safeParse(invalid).success).toBe(false);
+  });
 });

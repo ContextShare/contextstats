@@ -98,3 +98,39 @@ test('a timer records elapsed waiting separately from explicit idle time', () =>
   assert.equal(lane(a,'idle').length,0);
   assert.equal(a.unmeasuredMs,92);
 });
+
+test('elapsed response and embedded work share one clock and one provider report', () => {
+  const response = row('response','model',5,95,{action:'response_elapsed',
+    usage:{input:72,cached:40,output:20,reasoning:5,total:92}});
+  const input = timeline([
+    response, structuredClone(response),
+    row('waiting','model',5,17,{action:'model_wait',usage:{total:92}}),
+    row('stream','model',17,55,{action:'streaming',usage:{total:92}}),
+    row('cli','tool',45,80,{tool:'exec_command',detail:{name:'bash',commands:['ls','cd','npm run dev']}}),
+  ]);
+  const a = buildActivity(input);
+  assert.equal(input.models,1);
+  assert.equal(input.measured,1);
+  assert.deepEqual(input.usage,{input:72,cached:40,output:20,reasoning:5,total:92});
+  assert.equal(coverageMs(lane(a,'model_wait')),12);
+  assert.equal(coverageMs(lane(a,'response_elapsed')),90);
+  assert.equal(lane(a,'command')[0].row.usage.total,null);
+  assert.equal(a.timedMs,90);
+  assert.equal(a.unmeasuredMs,10);
+});
+
+test('shows the code runner and exact handoff separately from its nested command and response',()=>{
+  const input=timeline([
+    row('wrapper','tool',5,30,{tool:'other',detail:{name:'functions.exec'}}),
+    row('native','tool',10,40,{tool:'exec_command',detail:{name:'exec_command',commands:['ls']}}),
+    row('next','model',30,50,{action:'tool_to_response',usage:{total:100}}),
+    row('response','model',50,90,{action:'response_elapsed',usage:{total:100}}),
+  ]);
+  const activity=buildActivity(input);
+  assert.equal(lane(activity,'runner').length,1);
+  assert.equal(lane(activity,'command').length,1);
+  assert.equal(coverageMs(lane(activity,'tool_to_response')),20);
+  assert.equal(activity.timedMs,85);
+  assert.equal(input.measured,1);
+  assert.equal(input.usage.total,100);
+});

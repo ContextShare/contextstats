@@ -84,9 +84,10 @@ describe.skipIf(!enabled)('session statistics (disposable PostgreSQL)', () => {
     expect(await raw`SELECT to_regclass('session_stats') AS relation`).toMatchObject([{relation: 'session_stats'}]);
     // Verify both initializers and a replay against the pre-existing table.
     expect(await raw`SELECT 1 FROM schema_migrations WHERE version='048_session_stats_timing'`).toHaveLength(1);
-    await raw`DELETE FROM schema_migrations WHERE version IN ('046_session_stats','048_session_stats_timing')`;
+    await raw`DELETE FROM schema_migrations WHERE version IN ('046_session_stats','048_session_stats_timing','055_session_stats_details')`;
     const {ensureDatabaseSchema} = await import('../src/lib/setup-schema');
     await ensureDatabaseSchema();
+    expect(await raw`SELECT 1 FROM schema_migrations WHERE version='055_session_stats_details'`).toHaveLength(1);
     expect(await raw`SELECT 1 FROM schema_migrations WHERE version='046_session_stats'`).toHaveLength(1);
     expect(await raw`SELECT 1 FROM schema_migrations WHERE version='048_session_stats_timing'`).toHaveLength(1);
     await raw`INSERT INTO users (id, oidc_issuer, oidc_sub, display_name) VALUES
@@ -146,6 +147,36 @@ describe.skipIf(!enabled)('session statistics (disposable PostgreSQL)', () => {
     }
     return f;
   }
+
+  it('binds native OpenCode step usage and source links to its verified device, adapter and run', async () => {
+    const run = {adapter:'opencode', native_id:'ses_' + randomUUID(), run_id:randomUUID()};
+    const {session_id:id} = await response(start(run));
+    const external_id = hash(JSON.stringify(['opencode-message-v1',run.native_id,'msg1'])) + ':0';
+    const message = {role:'assistant',provider:'opencode',content:'Synthetic response',external_id};
+    const fingerprint = hash(randomUUID());
+    await response(send({...run,fingerprint,messages:[message]}));
+    const body = {...run,fingerprint,events:[
+      {key:key(81),kind:'tool',tool:'web',state:'complete',message_key:external_id,sequence:1,
+        start_ms:1700000000300,end_ms:1700000000400,detail:{name:'webfetch',sources:['https://example.org/page']}},
+      {key:key(82),kind:'model',action:'response_elapsed',state:'complete',message_key:external_id,sequence:2,
+        start_ms:1700000000000,end_ms:1700000000300,usage:{input:11,cached:3,output:2,total:13}},
+    ]};
+    await response(submit(body),409);
+    const check = await response(send({...run,fingerprint,messages:[],expected_ids:[external_id],
+      expected_hash:hash(JSON.stringify([[external_id,message.role,message.content]]))}));
+    expect(check).toMatchObject({stats_version:1,stats_timing_version:1,stats_detail_version:1});
+    for (let n=0;n<2;n++) expect(await response(submit(body))).toEqual({accepted:2});
+    expect((await response(get(id))).events).toMatchObject([
+      {detail:body.events[0].detail},{action:'response_elapsed',usage:body.events[1].usage},
+    ]);
+    await response(submit({...body,adapter:'codex'}),400);
+    await response(submit({...body,fingerprint:hash('stale')}),409);
+    await response(submit({...body,run_id:randomUUID()}),409);
+    expect((await submit(body,otherDevice)).ok).toBe(false);
+    expect((await get(id,stranger)).ok).toBe(false);
+    await response(submit({...body,events:[{...body.events[0],message_key:hash('foreign')+':0'}]}),409);
+    expect(await raw`SELECT count(*)::int AS n FROM session_stats WHERE session_id=${id}`).toMatchObject([{n:2}]);
+  });
 
   it('checks migration 048 read-only and rejects schema drift even with a ledger entry', async () => {
     const {runtimeDatabaseReady} = createRequire(import.meta.url)('../deploy/jenkins/verify_runtime.js');
@@ -419,6 +450,25 @@ describe.skipIf(!enabled)('session statistics (disposable PostgreSQL)', () => {
     expect(page.events[1]).toMatchObject({tool: 'mcp', duration_ms: 2_678_400_000});
     await raw.unsafe(readFileSync('drizzle/046_session_stats.sql', 'utf8'));
     expect(await response(get(f.id))).toEqual(page);
+  });
+
+  it('preserves measured intervals and web sources across older writer replays', async () => {
+    const f = await fixture();
+    const start_ms = 1_700_000_000_000;
+    const source = 'https://example.org/guide';
+    const point = {...event(f, 1),end_ms:start_ms+101,usage:{total:8}};
+    const span = {...point,action:'response_elapsed',start_ms,end_ms:start_ms+99};
+    const web = {...event(f, 2),kind:'tool',tool:'web',end_ms:start_ms+60};
+    const enriched = {...web,start_ms:start_ms+20,detail:{name:'web.open_page',sources:[source]}};
+    const gap = {...event(f, 3),action:'tool_to_response',start_ms,end_ms:start_ms+10};
+    await response(submit(batch(f,[point,web])));
+    await response(submit(batch(f,[span,enriched,gap])));
+    await response(submit(batch(f,[point,{...web,detail:{name:'web.open_page'}}])));
+    expect((await response(get(f.id))).events).toEqual([span,enriched,gap].map(
+      ({message_key:_, ...e})=>({...e,message_id:f.messageId})));
+    await response(submit(batch(f,[{...gap,usage:{total:8}}])),400);
+    await response(submit(batch(f,[{...enriched,detail:{name:'web.open_page',sources:[source+'/other']}}])),409);
+    expect((await response(get(f.id))).events[1].detail.sources).toEqual([source]);
   });
 
   it('persists optional timing labels, rejects conflicting evidence and preserves labels on downgrade', async () => {
