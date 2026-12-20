@@ -55,6 +55,7 @@ export async function readStatsOverview(actor: Personal, cookieHash: string, day
           WHEN s.kind='message' THEN 'messages'
           WHEN s.action IS NOT NULL THEN s.action
           WHEN s.kind='model' THEN 'model'
+          WHEN s.detail->>'name' IN ('functions.exec','execute','codemode') THEN 'runner'
           WHEN s.tool IN ('read_file','list_dir') THEN 'read'
           WHEN s.tool='apply_patch' THEN 'edit'
           WHEN s.tool='exec_command' THEN 'command'

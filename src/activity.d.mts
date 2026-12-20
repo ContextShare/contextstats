@@ -2,7 +2,7 @@ import type { Action, Timeline, TimelineRow } from './timeline.mjs';
 
 export type Lane = Action | 'turns' | 'messages' | 'model' | 'read' | 'edit' | 'search' | 'command' |
   'command_io' | 'web' | 'browser' | 'mcp' | 'agent' | 'decision' | 'approval' |
-  'planning' | 'image' | 'other' | 'unmeasured';
+  'planning' | 'image' | 'runner' | 'other' | 'unmeasured';
 export type Range = readonly [number, number];
 export type DecisionWait = {start_ms:number; end_ms:number};
 export type ActivityEvent = {

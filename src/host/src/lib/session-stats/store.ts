@@ -78,7 +78,7 @@ async function writeBatch(tx: LifecycleTx, sessionId: string, events: StatsUploa
     target: [sessionStats.sessionId, sessionStats.eventKey],
     set: {
       state: sql`excluded.state`, roundKey: sql`excluded.round_key`,
-      tool: sql`excluded.tool`, action: sql`coalesce(session_stats.action, excluded.action)`,
+      detail: sql`excluded.detail`, tool: sql`excluded.tool`, action: sql`coalesce(session_stats.action, excluded.action)`,
       startMs: sql`excluded.start_ms`, endMs: sql`excluded.end_ms`, durationMs: sql`excluded.duration_ms`,
       inputTokens: sql`excluded.input_tokens`, outputTokens: sql`excluded.output_tokens`,
       cachedTokens: sql`excluded.cached_tokens`, reasoningTokens: sql`excluded.reasoning_tokens`,
@@ -103,12 +103,19 @@ export async function recordSessionStats(instance: Connection, body: StatsUpload
         WHERE u.id=${instance.ownerUserId} AND ${membership(group)}`);
       if (!current) throw new LifecycleError('INSTANCE_CREDENTIAL_REJECTED', 401);
     }
-    const session = await resolveLifecycleSession(tx, instance, {native_id: body.native_id, adapter: 'codex'});
+    const adapter = body.adapter ?? 'codex';
+    const session = await resolveLifecycleSession(tx, instance, {native_id: body.native_id, adapter});
+    const native = adapter === 'codex' ? body.native_id.toLowerCase() : body.native_id;
+    if (session.archived) throw new LifecycleError('SESSION_OUTSIDE_CONNECTION_SCOPE', 403);
+    if (session.agentName !== adapter || session.deviceId !== instance.deviceId ||
+        session.externalKey !== instance.deviceId + ':' + adapter + ':' + native) {
+      throw new LifecycleError('STATS_UNVERIFIED');
+    }
     await verifySessionWriterLock(tx, session.id, body.run_id, writer);
     const [receipt] = await tx.select().from(syncReceipts).where(eq(syncReceipts.sessionId, session.id)).for('share');
     if (!receipt || receipt.state !== 'synced' || !receipt.confirmedAt ||
         receipt.sourceKey !== session.externalKey || receipt.sourceFingerprint !== body.fingerprint ||
-        receipt.provider !== 'codex' || receipt.deviceId !== instance.deviceId ||
+        receipt.provider !== adapter || receipt.deviceId !== instance.deviceId ||
         receipt.statsRunId !== body.run_id || receipt.statsInstanceId !== instance.id ||
         !receipt.snapshotHash || receipt.snapshotHash !== await currentSnapshotHash(tx, session.id)) {
       throw new LifecycleError('STATS_UNVERIFIED');

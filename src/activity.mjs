@@ -1,10 +1,10 @@
 // Projection of a single authorized timeline. No text, URLs, question IDs,
 // child sessions or tool arguments are needed to group and measure actions.
 const order = [
-  'turns','messages','turn_ttft','model_wait','streaming','model','queue','api_retry',
+  'turns','messages','turn_ttft','model_wait','streaming','tool_to_response', 'response_elapsed','model','queue','api_retry',
   'read','edit','search','command','command_io','command_poll','web','browser','mcp',
   'agent','agent_wait','user_wait','decision','approval','planning','image','compaction',
-  'other','sleep','idle','unmeasured',
+  'runner','other','sleep','idle','unmeasured',
 ];
 const tools = new Map(Object.entries({
   read_file:'read', list_dir:'read', apply_patch:'edit', search:'search',
@@ -18,6 +18,7 @@ function laneOf(row) {
   if (row.kind === 'message') return 'messages';
   if (row.action) return row.action;
   if (row.kind === 'model') return 'model';
+  if (['functions.exec','execute','codemode'].includes(row.detail?.name)) return 'runner';
   return tools.get(row.tool) ?? 'other';
 }
 

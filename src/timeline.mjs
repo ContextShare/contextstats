@@ -5,7 +5,7 @@ const tools = new Set(['exec_command','write_stdin','apply_patch','read_file','l
   'web','browser','agent','approval','plan','mcp','image','other']);
 const states = new Set(['complete','running','failed','cancelled','unknown']);
 const kinds = new Set(['round','message','model','tool']);
-const runtime = new Set(['turn_ttft','model_wait','api_retry','streaming','queue','compaction','idle']);
+const runtime = new Set(['tool_to_response', 'response_elapsed','turn_ttft','model_wait','api_retry','streaming','queue','compaction','idle']);
 const subtypes = new Map([['agent','agent_wait'],['write_stdin','command_poll'],['approval','user_wait'],['other','sleep']]);
 const codeOrder = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const valid = x => Number.isSafeInteger(x) && x >= 0;
@@ -63,12 +63,30 @@ function timing(event, fallback) {
   return {startMs,endMs,durationMs,timeSource};
 }
 
+// Events come from the authenticated Stats contract. Project only its bounded
+// display fields here. The consuming UI verifies the shared vocabulary again
+// before rendering a label or turning an approved URL into a link.
+function toolDetail(value) {
+  if (!value || typeof value.name !== 'string' || !/^[a-z0-9_.-]{1,64}$/i.test(value.name)) return;
+  const {name, commands, sources} = value;
+  const detail = {name};
+  if (Array.isArray(commands) && commands.length && commands.length <= 6 &&
+      commands.every(v => typeof v === 'string' && /^[a-z0-9_:. -]{1,48}$/i.test(v))) detail.commands = [...commands];
+  if (name.startsWith('web') && Array.isArray(sources) && sources.length && sources.length <= 4 &&
+      sources.every(v => typeof v === 'string' && v.length <= 300 &&
+        /^https?:\/\/[a-z0-9.-]+\/[a-z0-9_./~-]*$/i.test(v))) detail.sources = [...sources];
+  return detail;
+}
+
 function rowFor(kind, anchor, event, key) {
   const action = kind === 'model' && runtime.has(event?.action) ? event.action
     : kind === 'tool' && subtypes.get(event.tool) === event.action ? event.action : undefined;
-  const usage = action ? emptyUsage() : usageOf(event);
+  const detail = kind === 'tool' ? toolDetail(event.detail) : undefined;
+  // An elapsed response may carry one provider report. Its individual
+  // phases carry timings only so the same tokens never recur on waits.
+  const usage = action && action !== 'response_elapsed' ? emptyUsage() : usageOf(event);
   return {
-    ...(action ? {action} : {}),
+    ...(action ? {action} : {}), ...(detail ? {detail} : {}),
     key, kind, state: states.has(event?.state) ? event.state : kind === 'message' ? 'complete' : 'unknown',
     round:0, messageId:anchor.id, ordinal:anchor.ordinal, role:anchor.role,
     tool:kind === 'tool' ? (tools.has(event.tool) ? event.tool : 'other') : null,
@@ -178,7 +196,7 @@ export function buildTimeline(messages, events = []) {
     group.items.sort(ordered);
     for (const {row} of group.items) {
       row.round = parent.round;
-      if (row.kind === 'model' && !row.action) timeline.models++;
+      if (row.kind === 'model' && (!row.action || row.action === 'response_elapsed')) timeline.models++;
       if (row.kind === 'tool') timeline.tools++;
       if (!recorded && parent.startMs === null && row.startMs !== null) {
         // A marker helps align the inferred group, without implying that

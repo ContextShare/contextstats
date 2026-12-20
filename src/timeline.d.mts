@@ -6,11 +6,14 @@ export type Usage = {
   total: number | null;
 };
 
-export type Action = 'turn_ttft' | 'model_wait' | 'api_retry' | 'streaming' | 'queue' | 'compaction' |
+export type ActionDetails = {name: string; commands?: string[]; sources?: string[]};
+
+export type Action = 'tool_to_response' | 'response_elapsed' | 'turn_ttft' | 'model_wait' | 'api_retry' | 'streaming' | 'queue' | 'compaction' |
   'idle' | 'agent_wait' | 'command_poll' | 'user_wait' | 'sleep';
 
 export type StatEvent = {
   action?: Action;
+  detail?: ActionDetails;
   key: string;
   kind: 'round' | 'message' | 'model' | 'tool';
   round_key?: string;
@@ -36,6 +39,7 @@ export type TimelineMessage = {
 
 export type TimelineRow = {
   action?: Action;
+  detail?: ActionDetails;
   key: string;
   kind: StatEvent['kind'];
   state: StatEvent['state'];

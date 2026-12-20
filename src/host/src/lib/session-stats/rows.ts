@@ -7,7 +7,7 @@ export function statsRow(sessionId: string, messageId: string, e: StatsEvent): R
   return {
     sessionId, messageId, messageKey: e.message_key, eventKey: e.key,
     kind: e.kind, state: e.state, sequence: e.sequence,
-    roundKey: e.round_key ?? null, tool: e.tool ?? null, action: e.action ?? null,
+    roundKey: e.round_key ?? null, tool: e.tool ?? null, action: e.action ?? null, detail: e.detail ?? null,
     startMs: e.start_ms ?? null, endMs: e.end_ms ?? null, durationMs: e.duration_ms ?? null,
     inputTokens: e.usage?.input ?? null, outputTokens: e.usage?.output ?? null,
     cachedTokens: e.usage?.cached ?? null, reasoningTokens: e.usage?.reasoning ?? null,
@@ -28,6 +28,7 @@ export function recordedEvent(row: Row): StatsEvent {
     key: row.eventKey, message_key: row.messageKey, kind: row.kind, state: row.state, sequence: row.sequence,
     ...present({round_key: row.roundKey, tool: row.tool, action: row.action,
       start_ms: row.startMs, end_ms: row.endMs, duration_ms: row.durationMs}),
+    ...(row.detail != null ? {detail: row.detail} : {}),
     ...(Object.keys(usage).length ? {usage} : {}),
   });
 }
