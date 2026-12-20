@@ -144,6 +144,23 @@ describe('Stats task forest interactions', () => {
     }
     expect(makeModel({...source,tasks:[...tasks].reverse()},'').nodes).toEqual(model.nodes);
   });
+  it('centers the newest live task on every screen and keeps Fit available', () => {
+    const tasks = [
+      {...task('editing'),updated_at:'2026-12-20T21:20:00Z'},
+      {...task('first'),health:'working' as const,last_activity_at:'2026-12-20T11:00:00Z'},
+      {...task('latest','first'),health:'working' as const,last_activity_at:'2026-12-20T12:00:00Z'},
+      {...task('inactive'),last_activity_at:'2026-12-20T13:00:00Z'},
+    ];
+    for (const width of [286,1280]) {
+      const model = makeModel({tasks,references:[]},'');
+      const node = model.byId.get('latest')!;
+      const size = {width,height:420};
+      expect(fit(model,size,true)).toMatchObject({x:node.x,y:node.y});
+      expect(fit(model,size,false)).toMatchObject({x:model.center,y:model.middle});
+      const quiet = makeModel({tasks:tasks.filter(t=>t.health!=='working'),references:[]},'');
+      expect(quiet.first?.task.id).toBe('inactive');
+    }
+  });
   it('starts close to the root of the most recent work on a phone', () => {
     const tasks = [task('another'),task('root'),task('first','root'),task('done','root',true),
       {...task('second','first'),updated_at:'2026-02-10T12:00:00Z'}];

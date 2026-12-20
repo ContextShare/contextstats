@@ -131,11 +131,11 @@ describe.skipIf(!enabled)('personal Stats forest (isolated PostgreSQL)', () => {
       expect(result.references).toEqual([]);
       expect(result.tasks).toContainEqual({id:'old-52',title:'Completed task',parent_id:'own',completed:true,
         ...(admin ? {binding:{direct:0,unowned:0,archived:0,group:0,key_elsewhere:false}} : {}),
-        session_count:0,round_count:null,health:'unmeasured',projects:[],updated_at:'2019-01-01T00:00:00.000Z'});
+        session_count:0,round_count:null,health:'unmeasured',projects:[],last_activity_at:null,updated_at:'2019-01-01T00:00:00.000Z'});
       for (const id of ['own','second']) {
         expect(result.tasks).toContainEqual({id,title:'Current task',parent_id:null,completed:false,
           session_count:1,round_count:null,health:'unmeasured',
-          projects:[{id:'active',name:'Active'},{id:'tag',name:'Tag'}],updated_at:expect.any(String)});
+          projects:[{id:'active',name:'Active'},{id:'tag',name:'Tag'}],last_activity_at:expect.any(String),updated_at:expect.any(String)});
       }
       expect(JSON.stringify(result)).not.toMatch(/hidden-|Private|Unowned|Retired|shared:fixture/);
     }
