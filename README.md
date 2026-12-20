@@ -8,7 +8,7 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. Core 0.4.52 or newer in the 0.4
+The plain build excludes these modules. Core 0.4.53 or newer in the 0.4
 series supports this integration.
 
 The original implementation and history through
@@ -19,7 +19,7 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.5.0 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.5.1 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session timeline
@@ -45,8 +45,17 @@ counts. Missing measurements stay `null`, including durations of point events.
 `elapsedMs` spans the earliest and latest measurements. `activeMs` counts the
 union of measured turn intervals, so overlap and time between turns are never
 added twice. Earlier records without explicit turn boundaries group by user
-prompt for display only. The projection does not retain prompts, tool
-arguments, outputs, paths or URLs. It ignores events with missing anchors.
+prompt for display only. The projection excludes prompts, raw tool inputs, command arguments,
+outputs and file paths. It ignores events with missing anchors.
+
+The host verifies a fixed vocabulary of names and command labels and shows
+up to four sanitized public source links per web operation. URLs come from
+structured tool metadata. Stored sources survive a replay without live
+metadata. The event list offers command, web, response and token filters.
+A tool can run inside a measured response. Timing totals use the union
+of intervals. The interval from a tool result to the next response signal
+includes any scheduling delay and is distinct from measured first-token
+latency. A timestamp without a second boundary stays a point.
 
 ## Activity by action
 

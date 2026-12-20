@@ -1,6 +1,6 @@
 {
   "name": "@contextshare/contextstats",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Stats owns the task forest, timelines, session charts, reports and measurement API.",
   "private": true,
   "type": "module",
