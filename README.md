@@ -19,7 +19,7 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.6.2 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.3 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Context retrieval
@@ -37,9 +37,10 @@ by one of these measurements brings it into the table. The failure column
 appears when the page has a failure or when sorting by failures.
 
 The host uses the private receipt table when available. A read, a rendered
-prompt and a usefulness rating represent different evidence. Expand a
-request to see which parts of the task definition, history or rules were
-included. Older measurements retain their recorded sizes. Missing receipts
+prompt and a usefulness rating represent different evidence. An automatic
+read counts toward rendered prompts only if the plugin included some task
+definition, history or rule text. Expand a request to see which sections
+were included. Older measurements retain their recorded sizes. Missing receipts
 and ratings remain unknown.
 
 ## Task forest and connected channels
