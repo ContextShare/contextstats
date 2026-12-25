@@ -229,7 +229,11 @@ export async function readContextUsage(ownerId: string, cookieHash: string, scop
       ), totals AS (
         SELECT session_id,count(*) AS requests,sum(bytes) AS bytes,
           count(definition_bytes) AS measured,count(*) FILTER (WHERE tracked) AS tracked,
-          count(received_at) AS received,count(*) FILTER (WHERE method='hook') AS rendered,
+          count(received_at) AS received,
+          -- A hook can acknowledge an unchanged selection without adding
+          -- any of the measured text. Keep those receipts out of rendered.
+          count(*) FILTER (WHERE method='hook' AND
+            (definition_included OR history_included OR rules_included)) AS rendered,
           count(*) FILTER (WHERE feedback='useful') AS useful,
           count(*) FILTER (WHERE feedback='not_useful') AS not_useful,
           sum(definition_bytes) AS definition_bytes,sum(history_bytes) AS history_bytes,sum(rule_bytes) AS rule_bytes,
