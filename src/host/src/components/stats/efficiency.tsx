@@ -85,7 +85,7 @@ function Compare({ projects, days }: { projects: EfficiencyReport['projects']; d
       </label>
       <p className={note}>The {days}-day window is split in half by each session’s last activity.
         Each side includes whole sessions. Compare similar tasks and check sample sizes before interpreting totals.
-        {selected.id === null && ' Unassigned sessions can include unrelated projects.'}</p>
+        {selected.id === null && ' Sessions without a project link can cover unrelated work.'}</p>
       <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-2 text-sm font-medium dark:bg-slate-800 sm:pl-[33.333%]">
         <span>Earlier · {sessions(selected.earlier?.sessions ?? 0)}</span>
         <span>Recent · {sessions(selected.recent?.sessions ?? 0)}</span>

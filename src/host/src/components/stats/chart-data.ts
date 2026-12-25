@@ -47,7 +47,7 @@ export function utcDays(trend: StatsOverview['trend'], days: number) {
 export function projectLabels(projects: {id: string | null; name: string}[]) {
   // Display names are not unique. Number collisions before sorting by
   // usage, keeping the labels stable as the measure changes. The null
-  // project always retains its distinct Unassigned label.
+  // project always retains its distinct "No project" label.
   const groups = new Map<string, string[]>();
   for (const { id, name } of projects) {
     if (id === null) continue;
@@ -56,7 +56,7 @@ export function projectLabels(projects: {id: string | null; name: string}[]) {
   }
   const labels = new Map<string, string>();
   for (const [name, ids] of groups) {
-    if (ids.length === 1 && name !== 'Unassigned') continue;
+    if (ids.length === 1 && name !== 'No project') continue;
     let n = 0;
     for (const id of ids.sort()) {
       let label: string;
@@ -65,7 +65,7 @@ export function projectLabels(projects: {id: string | null; name: string}[]) {
     }
   }
   return (project: {id: string | null; name: string}) =>
-    project.id === null ? 'Unassigned' : labels.get(project.id) ?? project.name;
+    project.id === null ? 'No project' : labels.get(project.id) ?? project.name;
 }
 
 export function projectLines(trend: StatsOverview['trend'], dates: string[], measure: TokenMeasure) {
