@@ -39,12 +39,15 @@ export function projectReport(days: StatsOverview['days'], paging: StatsPage) {
       LEFT JOIN remote r ON r.session_id=c.id
     )
     ${efficiencyReport(days)}
-    , bounds AS (
+    , compared AS (
+      SELECT * FROM per_session
+      ${paging.measured ? sql`WHERE ${columns[sort]} IS NOT NULL` : sql``}
+    ), bounds AS (
       SELECT count(*)::int AS n,
         least(${page}::int, greatest(1, ceil(count(*)::numeric / ${limit})::int)) AS page,
-        (now() AT TIME ZONE 'UTC')::date AS today FROM per_session
+        (now() AT TIME ZONE 'UTC')::date AS today FROM compared
     ), ranked AS (
-      SELECT *, row_number() OVER (ORDER BY ${sortBy}) AS rank FROM per_session
+      SELECT *, row_number() OVER (ORDER BY ${sortBy}) AS rank FROM compared
     ), page_rows AS (
       SELECT rank, jsonb_build_object(
         'id', id, 'title', title, 'project_name', project_name,
@@ -86,7 +89,9 @@ export function projectReport(days: StatsOverview['days'], paging: StatsPage) {
       FROM daily GROUP BY project_id,project_name
     )
     SELECT jsonb_build_object(
-      'page', page, 'total', n, 'has_more', page::bigint * ${limit} < n,
+      'page', page, 'total', (SELECT count(*) FROM per_session),
+      ${paging.measured ? sql`'measured', true, 'compared', n,` : sql``}
+      'has_more', page::bigint * ${limit} < n,
       'sessions', coalesce((SELECT jsonb_agg(item ORDER BY rank) FROM page_rows),'[]'),
       'actions', coalesce((SELECT jsonb_agg(a ORDER BY duration_ms DESC NULLS LAST, count DESC, lane)
         FROM actions a),'[]'),

@@ -44,6 +44,7 @@ export type StatsPage = {
   limit: 10 | 25 | 50;
   sort: StatsSort;
   order: 'asc' | 'desc';
+  measured?: boolean;
 };
 export type StatsSummary = {
   timed_ms: number | null;
@@ -92,6 +93,7 @@ export type EfficiencyReport = {
 export type StatsOverview = StatsPage & {
   days: 7 | 30 | 90;
   total: number;
+  compared?: number;
   summary: StatsSummary;
   efficiency: EfficiencyReport;
   trend: { start_day: string; end_day: string; projects: ProjectTrend[] };
