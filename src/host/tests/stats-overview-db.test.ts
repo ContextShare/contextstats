@@ -161,6 +161,15 @@ describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () =>
     expect(week.sessions.map(row=>row.context_bytes)).toEqual([6000,5000,null,null]);
     expect(week.sessions[0].id).toBe('large');
     expect((await load(user,'?sort=context')).sessions[0]).toMatchObject({id:'fast',context_bytes:45000});
+    await session(user,'with-input',[{kind:'model',input:0}]);
+    await session(user,'with-total',[{kind:'model',total:100000}]);
+    await raw`INSERT INTO sessions(id,title,owner_user_id)
+      SELECT 'empty-'||i, 'Recent', ${user.id} FROM generate_series(1,12) t(i)`;
+    const entry = await load(user,'?days=7&sort=input&order=desc');
+    expect(entry.has_more).toBe(true);
+    expect(entry.sessions.slice(0,4).map(s=>s.id)).toEqual(['with-input','large','fast','with-total']);
+    expect(entry.sessions[4].id).toMatch(/^empty-/);
+    expect(entry.summary).toEqual((await load(user,'?days=7')).summary);
     await raw`UPDATE tasks SET owner_user_id=NULL WHERE id='context-window'`;
     expect((await load(user,'?sort=context')).sessions.every(row=>row.context_bytes===null)).toBe(true);
   });

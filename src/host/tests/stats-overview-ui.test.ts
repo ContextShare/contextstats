@@ -178,7 +178,8 @@ describe('Stats overview projections', () => {
     const report={...sample(),...byContext,compared:1};
     expect(()=>checkOverview(report,7,byContext)).not.toThrow();
     expect(()=>checkOverview({...report,compared:12},7,byContext)).toThrow();
-    expect(overviewPath(7, firstPage)).toBe('/api/v1/stats?days=7');
+    expect(overviewPath(7, firstPage)).toBe('/api/v1/stats?days=7&sort=input&order=desc');
+    expect(overviewPath(7, {...firstPage,sort:'recent'})).toBe('/api/v1/stats?days=7');
     expect(overviewPath(90, { sort: 'tokens', order: 'asc', page: 3, limit: 25 }))
       .toBe('/api/v1/stats?days=90&page=3&limit=25&sort=tokens&order=asc');
     const data = sample();
@@ -236,11 +237,24 @@ describe('Stats overview markup', () => {
     expect(render(data)).toContain('data-metric="failures"');
   });
 
+  it('omits missing time summaries and preserves a reported zero', () => {
+    const data = sample();
+    data.summary.timed_ms = null;
+    data.summary.wait_ms = null;
+    data.summary.usage = {...missing,total:0};
+    const totals = render(data).split('aria-label="Session totals"')[1].split('</section>')[0];
+    expect(totals).not.toMatch(/Unmeasured|Measured time|Time waiting/);
+    expect(totals).toMatch(/Recorded tokens[^]*?>0</);
+    data.summary.usage = missing;
+    expect(render(data)).not.toContain('aria-label="Session totals"');
+  });
+
   it('keeps an unmeasured ranking out of the table until requested', () => {
     const html=render({...sample(),...firstPage,sort:'context',measured:true,compared:0,sessions:[]});
     expect(html).toContain('Only measured');
     expect(html).toContain('No measurements for this window');
     expect(html).not.toContain('aria-label="Session pages"');
+    expect(html).not.toContain('aria-label="Sessions per page"');
   });
 
   it('presents full-window totals, pie controls and links while displaying a later table page', () => {
@@ -255,7 +269,10 @@ describe('Stats overview markup', () => {
     expect(html).toContain('Cached input · 60');
     expect(html).not.toContain('Partial token coverage');
     expect(html).toContain('aria-label="Inspect token day"');
-    expect(html).toContain('aria-sort="descending"');
+    expect(html).toContain('Sorted by input tokens, descending.');
+    expect(html).not.toContain('data-metric="input"');
+    const ranked = render({...sample(),sort:'context'});
+    expect(ranked).toMatch(/aria-sort="descending"[^>]*><button[^>]*aria-label="Sort by remote context"/);
     expect(html).toContain('href="/dashboard?session=session%2Fexample&amp;stats=1&amp;stats_days=7"');
     expect(html).toContain('A &lt;draft&gt;');
     expect(html).toContain('&lt;New&gt;');
