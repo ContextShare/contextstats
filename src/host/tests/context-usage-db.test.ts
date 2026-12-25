@@ -222,6 +222,18 @@ describe.skipIf(!safe)('core context bandwidth and private Stats reports (isolat
     expect(await read(query+'1&task_id=eligible')).toMatchObject({status:'unmeasured',retrieval_page:{items:[]}});
     await sql`UPDATE context_retrievals SET feedback=NULL,feedback_at=NULL WHERE event_id='private-event-2'`;
     expect((await read(query+'1')).retrieval).toMatchObject({received:2,useful:1,not_useful:0});
+
+    // The writer got this response but none of its text reached the prompt.
+    await sql`UPDATE context_retrievals SET received_at=now(),method='hook' WHERE event_id='private-event-3'`;
+    const suppressed = await read(query+'1');
+    expect(suppressed.retrieval_page.items[2]).toMatchObject({method:'hook',definition_included:false,
+      history_included:false,rules_included:false,feedback:null});
+    expect(suppressed.retrieval).toMatchObject({tracked:3,received:3,rendered:1,useful:1,not_useful:0});
+    const counts = await read('?task_id=receipt-task&session_page=1');
+    expect(counts.retrieval).toEqual(suppressed.retrieval);
+    expect(counts.session_page.items[0]).toMatchObject(suppressed.retrieval);
+    await sql`UPDATE context_retrievals SET history_included=true WHERE event_id='private-event-3'`;
+    expect((await read(query+'1')).retrieval).toMatchObject({received:3,rendered:2});
   });
 
   it('measures empty L1 checks separately from missing data and preserves the JSON Rules savings', async () => {
