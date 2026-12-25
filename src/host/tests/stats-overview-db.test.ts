@@ -128,6 +128,12 @@ describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () =>
     await session(user,'zero-input',[{kind:'model',input:0,output:1}]);
     await session(user,'no-input',[{kind:'model',total:1000}]);
     const ids = async (query: string) => (await load(user,query)).sessions.map(row => row.id);
+    const measured=await load(user,'?sort=input&measured=1');
+    expect(measured).toMatchObject({total:4,compared:3,measured:true,has_more:false});
+    expect(measured.sessions.map(row=>row.id)).toEqual(['large-input','large-output','zero-input']);
+    expect(measured.summary).toEqual((await load(user)).summary);
+    for (const query of ['?sort=recent&measured=1','?sort=input&measured=no','?sort=context&measured=1&measured=1'])
+      await read(user,query,400);
     expect(await ids('?sort=input')).toEqual(['large-input','large-output','zero-input','no-input']);
     expect(await ids('?sort=input&order=asc')).toEqual(['zero-input','large-output','large-input','no-input']);
     expect((await ids('?sort=tokens'))[0]).toBe('no-input');
@@ -149,6 +155,9 @@ describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () =>
           now()-${days}::int*interval '1 day')`;
     }
     const week = await load(user,'?days=7&sort=context');
+    const ranked=await load(user,'?days=7&sort=context&measured=1');
+    expect(ranked).toMatchObject({total:4,compared:2,measured:true});
+    expect(ranked.sessions.map(row=>row.context_bytes)).toEqual([6000,5000]);
     expect(week.sessions.map(row=>row.context_bytes)).toEqual([6000,5000,null,null]);
     expect(week.sessions[0].id).toBe('large');
     expect((await load(user,'?sort=context')).sessions[0]).toMatchObject({id:'fast',context_bytes:45000});

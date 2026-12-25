@@ -173,6 +173,11 @@ describe('Stats overview projections', () => {
   });
 
   it('sends sort and pagination to the server and accepts an enforced last page after a session disappears', () => {
+    const byContext={...firstPage,sort:'context' as const,measured:true};
+    expect(overviewPath(7, byContext)).toBe('/api/v1/stats?days=7&sort=context&order=desc&measured=1');
+    const report={...sample(),...byContext,compared:1};
+    expect(()=>checkOverview(report,7,byContext)).not.toThrow();
+    expect(()=>checkOverview({...report,compared:12},7,byContext)).toThrow();
     expect(overviewPath(7, firstPage)).toBe('/api/v1/stats?days=7');
     expect(overviewPath(90, { sort: 'tokens', order: 'asc', page: 3, limit: 25 }))
       .toBe('/api/v1/stats?days=90&page=3&limit=25&sort=tokens&order=asc');
@@ -212,6 +217,27 @@ describe('Stats overview markup', () => {
     const missing = render(data);
     expect(missing).toContain('No estimate is available');
     expect(missing).not.toContain('Uncached input rate');
+  });
+
+  it('promotes selected metrics and actionable failures and hides unrelated counters', () => {
+    const data=sample();
+    const row=data.sessions[0];
+    row.project_name=null;
+    row.retries=0;
+    const original=render(data).split('aria-label="Session comparison"')[1];
+    expect(original).not.toMatch(/data-metric="(tools|timed|failures|retries)"|Unassigned|Activity unknown|Recording unverified/);
+    expect(original).toContain('data-metric="context"');
+    expect(render({...data, sort:'tools'})).toContain('data-metric="tools"');
+    expect(render({...data, sort:'retries'})).toContain('data-metric="retries"');
+    row.failures=1;
+    expect(render(data)).toContain('data-metric="failures"');
+  });
+
+  it('keeps an unmeasured ranking out of the table until requested', () => {
+    const html=render({...sample(),...firstPage,sort:'context',measured:true,compared:0,sessions:[]});
+    expect(html).toContain('Only measured');
+    expect(html).toContain('No measurements for this window');
+    expect(html).not.toContain('aria-label="Session pages"');
   });
 
   it('presents full-window totals, pie controls and links while displaying a later table page', () => {
