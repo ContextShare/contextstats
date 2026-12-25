@@ -90,7 +90,9 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
       {visible.map(id => <td key={id} role="cell" data-metric={id}
         className={'min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right ' +
           (values[id] === null ? 'hidden lg:table-cell' : '')}>
-        <span className={'mb-1 block lg:hidden ' + quiet}>{labels[id]}</span>
+        <span className={'mb-1 block text-[11px] tracking-tight min-[380px]:text-xs min-[380px]:tracking-normal lg:hidden ' + quiet}>
+          {labels[id]}
+        </span>
         {values[id] === null ? <span className={quiet} title="No measurement reported">
           <span aria-hidden>—</span><span className="sr-only">No measurement reported</span>
         </span> : id === 'context' ? <Link prefetch={false} href={timelinePath(session.id,days)+'&stats_view=context'}

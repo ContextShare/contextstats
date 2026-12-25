@@ -242,9 +242,9 @@ function Metrics(props: Pages & {primary: Pages}) {
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
       <p className="font-medium">{requests(value.requests)} · {bytes(value.bytes)}</p>
       {!!saved && <span>{contextSize(saved)} avoided</span>}
-      {!!evidence?.tracked && <span>{count(evidence.received)} of {count(evidence.tracked)} received</span>}
-      {evidence && (rated ? <span>{count(evidence.useful)} of {count(rated)} rated useful</span>
-        : evidence.received ? <span className={quiet}>No feedback</span> : null)}
+      {!!evidence?.tracked && <span>{count(evidence.received)} of {count(evidence.tracked)}{' '}
+        {evidence.received === evidence.tracked ? 'received' : 'confirmed by the plugin'}</span>}
+      {evidence && rated > 0 && <span>{count(evidence.useful)} of {count(rated)} rated useful</span>}
     </div>
     <Retrievals {...props.primary} />
     <Optimizations data={value} />
@@ -256,7 +256,7 @@ function Metrics(props: Pages & {primary: Pages}) {
         {evidence && evidence.measured>0 && <>
           <p>Task definition {bytes(evidence.definition_bytes ?? 0)} · Task history {bytes(evidence.history_bytes ?? 0)} · Rules {bytes(evidence.rule_bytes ?? 0)}</p>
           <p className={quiet}>Text measured for {count(evidence.measured)} of {requests(value.requests)}.
-            {' '}The client can acknowledge {requests(evidence.tracked)}. The plugin rendered {count(evidence.rendered)} prompts.
+            {evidence.received > 0 && <> The plugin added task or rule text to {count(evidence.rendered)} {evidence.rendered === 1 ? 'prompt' : 'prompts'}.</>}
             {' '}Included means some text appeared in a prompt or command output. Feedback rates the whole response.</p>
         </>}
         <p className={quiet}>Response sizes use uncompressed JSON bytes. Client receipt alone cannot confirm model use.</p>
