@@ -26,7 +26,13 @@ function partial(aggregate: boolean) {
 // counters, and sparse calendar series always use the full active cohort.
 export function projectReport(days: StatsOverview['days'], paging: StatsPage) {
   const { page, limit, sort, order } = paging;
-  const sortBy = sql`${columns[sort]} ${order === 'asc' ? sql`ASC` : sql`DESC`} NULLS LAST, id`;
+  // A recorder can report remote reads or totals without model input.
+  // Order that tail on the server so it never gets buried on later pages.
+  const fallback = sort === 'input' && !paging.measured ? sql`
+    CASE WHEN input IS NULL THEN context_bytes END DESC NULLS LAST,
+    CASE WHEN input IS NULL THEN total END DESC NULLS LAST,
+    CASE WHEN input IS NULL THEN last_active END DESC NULLS LAST,` : sql``;
+  const sortBy = sql`${columns[sort]} ${order === 'asc' ? sql`ASC` : sql`DESC`} NULLS LAST, ${fallback} id`;
   return sql`
     , per_session AS (
       SELECT c.id, c.title, c.project_name, c.last_active, r.context_bytes,
