@@ -3,6 +3,45 @@ export { contextKinds, contextLevels } from '../context-usage-contract';
 
 export type ContextWarning = 'breadth' | 'volume' | 'share';
 export const warningPageSize = 5;
+export const contextPageSize = 5;
+
+type ContextEvidence = {
+  measured: number;
+  tracked: number;
+  received: number;
+  rendered: number;
+  useful: number;
+  not_useful: number;
+  definition_bytes: number | null;
+  history_bytes: number | null;
+  rule_bytes: number | null;
+};
+
+export type SessionConsumption = Count & ContextEvidence & {
+  session_id: string;
+  title: string;
+  saved_bytes: number | null;
+};
+
+export type ContextRetrieval = {
+  requested_at: string;
+  kind: ContextKind;
+  level: ContextLevel;
+  result: 'history' | 'rules_only' | 'unchanged' | null;
+  bytes: number;
+  saved_bytes: number | null;
+  definition_bytes: number | null;
+  history_bytes: number | null;
+  rule_bytes: number | null;
+  tracked: boolean;
+  method: 'read' | 'hook' | null;
+  definition_included: boolean | null;
+  history_included: boolean | null;
+  rules_included: boolean | null;
+  received_at: string | null;
+  feedback: 'useful' | 'not_useful' | null;
+  feedback_at: string | null;
+};
 
 export function validUsageId(id: string) {
   return id !== '.' && id !== '..' && /^[A-Za-z0-9_.:-]{1,160}$/.test(id);
@@ -55,6 +94,9 @@ export type ContextUsage = Count & {
   other_sessions: number;
   home_sessions: number;
   warning_sessions: number;
+  retrieval?: ContextEvidence;
+  session_page?: {page: number; items: SessionConsumption[]};
+  retrieval_page?: {page: number; items: ContextRetrieval[]};
   warning_page?: {page: number; items: ContextWarningRow[]};
   by_kind: Array<Count & {kind: ContextKind}>;
   by_level: Array<Count & {level: ContextLevel}>;

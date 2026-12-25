@@ -7,6 +7,7 @@ import { visibleSessionsFilter } from '../session-access';
 import { LifecycleError } from '../session-writer-lock';
 import type { StatsOverview, StatsPage } from '../stats-overview';
 import type { UiActor } from '../ui-auth';
+import { contextMeasurements } from './context-usage';
 import { projectReport } from './report';
 
 type Personal = Extract<UiActor, {kind: 'user'}>;
@@ -47,7 +48,11 @@ export async function readStatsOverview(actor: Personal, cookieHash: string, day
     }
 
     const [row] = await tx.execute<{report: Report}>(sql`
-    WITH cohort AS (${cohort}), observations AS (
+    WITH cohort AS (${cohort}), remote AS (
+      SELECT session_id,sum(bytes) AS context_bytes FROM (
+        ${contextMeasurements(actor.userId,{days,sessionId:null,taskId:null},{activeOnly:true})}
+      ) valid_context GROUP BY session_id
+    ), observations AS (
       SELECT s.session_id, s.kind, s.state, s.duration_ms AS reported_ms,
         to_timestamp(coalesce(s.end_ms,s.start_ms) / 1000.0) AS recorded,
         CASE

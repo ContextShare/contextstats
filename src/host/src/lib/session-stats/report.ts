@@ -4,7 +4,7 @@ import { efficiencyReport } from './efficiency';
 
 const columns: Record<StatsSort, SQL> = {
   recent: sql`last_active`, timed: sql`timed_ms`, waiting: sql`wait_ms`,
-  tokens: sql`total`, failures: sql`failures`, retries: sql`retries`, tools: sql`tools`,
+  input: sql`input`, context: sql`context_bytes`, tokens: sql`total`, failures: sql`failures`, retries: sql`retries`, tools: sql`tools`,
   title: sql`lower(title)`,
 };
 
@@ -29,13 +29,14 @@ export function projectReport(days: StatsOverview['days'], paging: StatsPage) {
   const sortBy = sql`${columns[sort]} ${order === 'asc' ? sql`ASC` : sql`DESC`} NULLS LAST, id`;
   return sql`
     , per_session AS (
-      SELECT c.id, c.title, c.project_name, c.last_active,
+      SELECT c.id, c.title, c.project_name, c.last_active, r.context_bytes,
         t.elapsed_ms, t.duration_ms AS timed_ms, t.wait_ms,
         t.elapsed_ms-coalesce(t.duration_ms,0) AS unmeasured_ms,
         t.tools, t.failures, t.retries, t.input, t.output, t.cached, t.reasoning, t.total,
         t.missing_total, t.total_without_pair, t.input_without_output, t.output_without_input,
         t.cached_without_input, t.reasoning_without_output
       FROM cohort c LEFT JOIN totals t ON c.id=t.session_id AND t.lane IS NULL
+      LEFT JOIN remote r ON r.session_id=c.id
     )
     ${efficiencyReport(days)}
     , bounds AS (
@@ -50,7 +51,7 @@ export function projectReport(days: StatsOverview['days'], paging: StatsPage) {
         'last_active', to_char(last_active AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         'elapsed_ms', elapsed_ms, 'timed_ms', timed_ms, 'wait_ms', wait_ms,
         'unmeasured_ms', unmeasured_ms, 'tools', tools, 'failures', failures, 'retries', retries,
-        'usage', ${usage}, 'partial', ${partial(false)}
+        'context_bytes', context_bytes, 'usage', ${usage}, 'partial', ${partial(false)}
       ) AS item FROM ranked CROSS JOIN bounds
       WHERE rank > (page-1)::bigint * ${limit} AND rank <= page::bigint * ${limit}
     ), actions AS (

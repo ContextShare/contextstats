@@ -17,6 +17,7 @@ export type SessionInsight = {
   id: string;
   title: string;
   project_name: string | null;
+  context_bytes: number | null;
   last_active: string;
   elapsed_ms: number | null;
   timed_ms: number | null;
@@ -36,7 +37,7 @@ export type ActionInsight = {
   duration_ms: number | null;
 };
 
-export const statsSorts = ['recent','timed','waiting','tokens','failures','retries','tools','title'] as const;
+export const statsSorts = ['recent','timed','waiting','input','context','tokens','failures','retries','tools','title'] as const;
 export type StatsSort = typeof statsSorts[number];
 export type StatsPage = {
   page: number;
