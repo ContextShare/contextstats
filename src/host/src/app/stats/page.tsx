@@ -130,7 +130,10 @@ export default function StatsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Stats</h1>
         <div className="flex flex-wrap gap-x-4">
-          {visible && settings?.editable && enabled && <a className={link} href="#session-analytics">Session analytics ↓</a>}
+          {visible && settings?.editable && enabled && <>
+            <a className={link} href="#session-analytics">Session analytics ↓</a>
+            <a className={link} href="#compare-sessions">Compare sessions ↓</a>
+          </>}
           <Link className={link} href="/dashboard" prefetch={false}>View all sessions <ArrowRight size={16} aria-hidden /></Link>
         </div>
       </header>

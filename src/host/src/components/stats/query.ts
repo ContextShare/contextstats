@@ -3,7 +3,8 @@ import { validUsageId } from '@/lib/session-stats/context-usage-contract';
 import { laneInfo } from '@/components/dashboard/activity-labels';
 import { utcDays } from './chart-data';
 
-export const firstPage: StatsPage = { page: 1, limit: 10, sort: 'recent', order: 'desc' };
+// The browser opens on input usage. Unspecified API sorts still mean recent.
+export const firstPage: StatsPage = { page: 1, limit: 10, sort: 'input', order: 'desc' };
 
 // The recording always spans the whole session. Only its context report
 // inherits the overview window. Keep old 30-day bookmarks unchanged.
@@ -30,8 +31,8 @@ export function overviewPath(days: StatsOverview['days'], query: StatsPage) {
   const params = new URLSearchParams({ days: String(days) });
   if (query.page !== firstPage.page) params.set('page', String(query.page));
   if (query.limit !== firstPage.limit) params.set('limit', String(query.limit));
-  if (query.sort !== firstPage.sort) params.set('sort', query.sort);
-  if (query.sort !== firstPage.sort || query.order !== firstPage.order) params.set('order', query.order);
+  if (query.sort !== 'recent') params.set('sort', query.sort);
+  if (query.sort !== 'recent' || query.order !== 'desc') params.set('order', query.order);
   if (query.measured) params.set('measured','1');
   return '/api/v1/stats?' + params;
 }

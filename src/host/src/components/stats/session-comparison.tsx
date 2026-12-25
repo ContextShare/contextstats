@@ -181,22 +181,18 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
   }
   function by(column: StatsSort) {
     const direction = column === sort ? (order === 'asc' ? 'desc' : 'asc') : column === 'title' ? 'asc' : 'desc';
-    request({ sort: column, order: direction, measured: column===sort ? measured : column==='input' || column==='context' });
+    request({ sort: column, order: direction, measured: column === sort ? measured : column === 'context' });
   }
   return <section className={panel} aria-labelledby="compare-sessions">
     <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
       <div>
         <h2 id="compare-sessions" ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold">Compare sessions</h2>
         <p role="status" className={'mt-1 text-xs ' + quiet}>{pending ? 'Updating sessions…' :
-          total===0 ? 'No measurements for this window' : count(start + 1) + '–' + count(start + sessions.length) + ' of ' + count(total) + (total === 1 ? ' session' : ' sessions')}</p>
+          total === 0 ? 'No measurements for this window' :
+          (pages > 1 ? count(start + 1) + '–' + count(start + sessions.length) + ' of ' : '') +
+          count(total) + (total === 1 ? ' session' : ' sessions')}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-        {byContext && <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}
-          title={'Only include sessions with a recorded value for '+labels[sort].toLowerCase()}>
-          <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
-            onChange={event=>request({measured:event.target.checked})} />
-          Only measured
-        </label>}
         <label className={'flex min-w-0 items-center gap-2 text-sm ' + quiet}>Sort
           <select aria-label="Sort sessions" value={sort} onChange={event => by(event.target.value as StatsSort)}
             aria-disabled={pending} className={field}>
@@ -207,23 +203,33 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
           aria-label={order === 'asc' ? 'Sort descending' : 'Sort ascending'}>
           <SortIcon size={16} aria-hidden /><span className="hidden sm:inline">{order === 'asc' ? 'Ascending' : 'Descending'}</span>
         </button>
-        <label className={'flex items-center gap-2 text-sm ' + quiet}>Rows
+        {byContext && <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}
+          title={'Only include sessions with a recorded value for '+labels[sort].toLowerCase()}>
+          <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
+            onChange={event=>request({measured:event.target.checked})} />
+          Only measured
+        </label>}
+        {total > 10 && <label className={'flex items-center gap-2 text-sm ' + quiet}>Rows
           <select aria-label="Sessions per page" value={limit} aria-disabled={pending} className={field}
             onChange={event => request({ limit: Number(event.target.value) as StatsPage['limit'] })}>
             {[10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
     </div>
     <details className={'px-4 pb-3 text-xs leading-5 sm:px-5 ' + quiet}>
       <summary className="w-fit cursor-pointer py-1 font-medium hover:underline">How to read metrics</summary>
       <p>Remote context counts bytes the site sent during the selected days. Open a size to check receipt and feedback.</p>
-      <p>Input tokens include cached input. Total tokens include input and output. Both cover the full session. Partial totals omit reports missing enough data to calculate a total.</p>
+      <p>Input tokens include cached input. Total tokens include input and output. Both cover the full session. Partial totals omit incomplete reports.</p>
+      <p>When sorting by input, sessions without input counts follow in order of remote context, total tokens, then recent activity.</p>
       <p>Measured time counts overlapping actions once and includes waiting. Elapsed time spans recorded events. Times are local.</p>
       <p>A dash means no measurement was recorded. Only measured hides missing values and includes recorded zeros. Open Details for timing, tools, context retrieval and sync checks.</p>
     </details>
     {total>0 && <table role="table" aria-label="Session comparison" aria-busy={pending}
       className={'block w-full table-fixed text-left lg:table ' + (pending ? 'opacity-60' : '')}>
+      <caption className="sr-only">
+        Sorted by {labels[sort].toLowerCase()}, {order === 'asc' ? 'ascending' : 'descending'}.
+      </caption>
       <colgroup className="hidden lg:table-column-group">
         {columns.map(id => <col key={id} style={{ width: widths[id]+'%' }} />)}
         <col style={{ width: '12%' }} />
