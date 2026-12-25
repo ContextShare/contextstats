@@ -121,6 +121,41 @@ describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () =>
     await read(user, '', 401);
   });
 
+  it('ranks reported model input independently of output and keeps missing counters last', async () => {
+    const user = await account('context-ranking');
+    await session(user,'large-input',[{kind:'model',input:123,cached:100,output:3},{kind:'model',input:4}]);
+    await session(user,'large-output',[{kind:'model',input:10,output:500}]);
+    await session(user,'zero-input',[{kind:'model',input:0,output:1}]);
+    await session(user,'no-input',[{kind:'model',total:1000}]);
+    const ids = async (query: string) => (await load(user,query)).sessions.map(row => row.id);
+    expect(await ids('?sort=input')).toEqual(['large-input','large-output','zero-input','no-input']);
+    expect(await ids('?sort=input&order=asc')).toEqual(['zero-input','large-output','large-input','no-input']);
+    expect((await ids('?sort=tokens'))[0]).toBe('no-input');
+    expect((await load(user,'?sort=input')).sessions[0].usage.input).toBe(127);
+  });
+
+  it('orders remote context by validated response bytes in the window and never reveals locked reads', async () => {
+    const user = await account('remote');
+    await raw`INSERT INTO tasks(id,title,owner_user_id) VALUES ('context-window','Context',${user.id})`;
+    await raw`INSERT INTO sessions(id,title,owner_user_id,task_id)
+      SELECT name,name,${user.id},'context-window' FROM unnest(ARRAY['fast','large','hidden','absent']) AS t(name)`;
+    await raw`UPDATE sessions SET mode='locked' WHERE id='hidden'`;
+    const read = {v:3,task_id:'context-window',kind:'detail',level:'direct',content_bytes:0,external_content_bytes:0,
+      other_task_bytes:0,other_session_bytes:0,other_tasks:[],other_sessions:[],read_tasks:[],read_sessions:[],
+      definition_bytes:200,history_bytes:0,rule_bytes:0};
+    for (const [id,size,days] of [['fast',5000,2],['fast',40000,8],['large',6000,1],['hidden',90000,2],['absent',50,2]] as const) {
+      await raw`INSERT INTO events(id,session_id,actor,action,details_json,created_at)
+        VALUES (${randomUUID()},${id},'user:remote','context.usage',${raw.json({...read,bytes:size})},
+          now()-${days}::int*interval '1 day')`;
+    }
+    const week = await load(user,'?days=7&sort=context');
+    expect(week.sessions.map(row=>row.context_bytes)).toEqual([6000,5000,null,null]);
+    expect(week.sessions[0].id).toBe('large');
+    expect((await load(user,'?sort=context')).sessions[0]).toMatchObject({id:'fast',context_bytes:45000});
+    await raw`UPDATE tasks SET owner_user_id=NULL WHERE id='context-window'`;
+    expect((await load(user,'?sort=context')).sessions.every(row=>row.context_bytes===null)).toBe(true);
+  });
+
   it('keeps titles and totals personal for members and admins, excluding linked, grouped and archived sessions', async () => {
     const user = await account('reader'), foreign = await account('other');
     await session(user, 'blank');
@@ -135,7 +170,7 @@ describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () =>
       await raw`UPDATE users SET is_admin=${admin} WHERE id=${user.id}`;
       const overview = await load(user);
       expect(overview.sessions).toEqual([{
-        id: 'blank', title: 'Title blank', project_name: null, last_active: expect.any(String),
+        id: 'blank', title: 'Title blank', project_name: null, context_bytes: null, last_active: expect.any(String),
         elapsed_ms: null, timed_ms: null, wait_ms: null, unmeasured_ms: null,
         usage: unknown, partial: noGaps, tools: null, failures: null, retries: null,
       }]);
@@ -315,7 +350,7 @@ describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () =>
     await session(user, 'concurrent', [agent]);
     const overview = await load(user);
     expect(overview.sessions.find(s => s.id === 'primary')).toEqual({
-      id: 'primary', title: 'Title primary', project_name: null, last_active: expect.any(String),
+      id: 'primary', title: 'Title primary', project_name: null, context_bytes: null, last_active: expect.any(String),
       elapsed_ms: 1200, timed_ms: 1000, unmeasured_ms: 200, wait_ms: 900,
       tools: 6, retries: 1, failures: 1, usage: {input: 18, output: 3, cached: 7, reasoning: 2, total: 21},
       partial: noGaps,

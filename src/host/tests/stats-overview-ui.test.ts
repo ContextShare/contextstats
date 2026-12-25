@@ -26,7 +26,7 @@ function sample(): StatsOverview {
     ...firstPage, days: 7, total: 11, page: 2, has_more: false,
     efficiency: {overall, projects: [{id: 'private-reference', name: '<New>', earlier: null, recent: overall}]},
     sessions: [{
-      id: 'session/example', title: 'A <draft>', project_name: 'Example project', last_active: '2026-01-01T10:00:00Z',
+      id: 'session/example', title: 'A <draft>', project_name: 'Example project', context_bytes: 12288, last_active: '2026-01-01T10:00:00Z',
       elapsed_ms: 250, timed_ms: 200, wait_ms: null, unmeasured_ms: 50, tools: 1, failures: 0, retries: null, usage: missing,
       partial: noGaps,
     }],
@@ -217,6 +217,8 @@ describe('Stats overview markup', () => {
   it('presents full-window totals, pie controls and links while displaying a later table page', () => {
     const html = render(sample());
     expect(html).toContain('11–11 of 11 sessions');
+    expect(html).toContain('12 KiB');
+    expect(html).toContain('Sort by remote context');
     expect(html).toContain('1 of 11 sessions');
     expect(html).toContain('Commands · 1 s · 50%');
     expect(html).toContain('Input · 75 · 75%');

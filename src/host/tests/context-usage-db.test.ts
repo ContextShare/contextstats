@@ -110,7 +110,10 @@ describe.skipIf(!safe)('core context bandwidth and private Stats reports (isolat
       '?session_id=mine&task_id=', '?session_id=mine&task_id=..', '?session_id=mine&task_id=a%2Fb',
       '?session_id=mine&task_id=eligible&session_id=one', '?task_id=eligible&task_id=eligible', '?owner_id=owner',
       '?warning_page=', '?warning_page=0', '?warning_page=01', '?warning_page=-1', '?warning_page=1.5',
-      '?warning_page=1000000000', '?warning_page=1&warning_page=2']) {
+      '?warning_page=1000000000', '?warning_page=1&warning_page=2',
+      '?session_page=0','?session_page=01','?session_page=1&session_page=2','?session_id=mine&session_page=1',
+      '?retrieval_page=1','?task_id=eligible&retrieval_page=1','?session_id=mine&retrieval_page=0',
+      '?session_id=mine&retrieval_page=2&retrieval_page=1','?session_id=mine&retrieval_page=1e2']) {
       await read(invalid,400);
     }
     expect(await read('?session_id=mine&days=365')).toMatchObject({days:365,status:'unmeasured',requests:0,reasons:[]});
@@ -143,6 +146,82 @@ describe.skipIf(!safe)('core context bandwidth and private Stats reports (isolat
       expect(await read('?session_id=gate')).toEqual({disabled:true});
     } finally { await sql`UPDATE users SET component_preferences='{}' WHERE id='owner'`; }
     expect(await read('?session_id=gate')).toMatchObject({days:30,requests:2,bytes:4,status:'measured'});
+  });
+
+  it('ranks all receiving sessions by actual traffic, including below-threshold and legacy reads', async () => {
+    await sql`INSERT INTO tasks(id,title,owner_user_id) VALUES ('rank','Ranking task','owner')`;
+    await sql`INSERT INTO sessions(id,title,task_id,owner_user_id)
+      SELECT 'rank-'||i,'Reader '||i,'rank','owner' FROM generate_series(1,7) i`;
+    for (let i=1;i<=7;i++) await event('rank-'+i,'rank',i*100,0,[]);
+    await event('rank-1','rank',600,0,[]);
+    const query = '?task_id=rank&session_page=';
+    const ranked = await read(query+'1');
+    expect(ranked).toMatchObject({home_sessions:7,warning_sessions:0,bytes:3400,
+      retrieval:{measured:0,tracked:0,received:0,useful:0,not_useful:0,history_bytes:null}});
+    expect(ranked.session_page.items.map((r:{session_id:string})=>r.session_id))
+      .toEqual(['rank-1','rank-7','rank-6','rank-5','rank-4']);
+    expect(ranked.session_page.items[0]).toMatchObject({requests:2,bytes:700,definition_bytes:null,saved_bytes:null});
+    expect((await read(query+'2')).session_page.items.map((r:{bytes:number})=>r.bytes)).toEqual([300,200]);
+    expect((await read(query+'3')).session_page).toEqual({page:3,items:[]});
+    expect(await read('?task_id=rank')).not.toHaveProperty('session_page');
+    await read(query+'1',404,admin);
+    await read('?session_id=rank-1&retrieval_page=1',404,admin);
+    await sql`UPDATE sessions SET mode='locked' WHERE id='rank-1'`;
+    expect((await read(query+'1')).session_page.items[0].session_id).toBe('rank-7');
+    await read('?session_id=rank-1&retrieval_page=1',404);
+  });
+
+  it('separates bytes, client receipt, hook rendering and explicit feedback without exposing writer or source IDs', async () => {
+    await sql`INSERT INTO tasks(id,title,owner_user_id) VALUES ('receipt-task','Private task','owner')`;
+    await sql`INSERT INTO sessions(id,title,task_id,owner_user_id) VALUES ('reads','Reads','receipt-task','owner')`;
+    const eventData = {v:3,task_id:'receipt-task',kind:'L1',level:'L1',bytes:1200,other_task_bytes:0,
+      other_session_bytes:0,other_tasks:['never-show-this-source'],other_sessions:[],read_tasks:[],read_sessions:[],
+      content_bytes:0,external_content_bytes:0,definition_bytes:400,history_bytes:200,rule_bytes:100,
+      l1:{result:'history',full_bytes:1300,history_saved_bytes:100,rules_saved_bytes:0}};
+    await sql`INSERT INTO events(id,session_id,actor,action,details_json,created_at)
+      SELECT 'private-event-'||i,'reads','user:owner','context.usage',${sql.json(eventData)},now()-i*interval '1 hour'
+      FROM generate_series(1,6) i`;
+    for (const invalid of [{definition_bytes:-1},{history_bytes:'0'},{rule_bytes:999},{definition_bytes:null},
+      {definition_bytes:1.5},{history_bytes:['hidden']},{rule_bytes:999999999999999}]) {
+      await sql`INSERT INTO events(id,session_id,actor,action,details_json)
+        VALUES (${randomUUID()},'reads','user:owner','context.usage',${sql.json({...eventData,...invalid})})`;
+    }
+    const query = '?session_id=reads&retrieval_page=';
+    const olderHost = await read(query+'1');
+    expect(olderHost).toMatchObject({bytes:7200, requests:6, retrieval:{measured:6,tracked:0,received:0}});
+    expect(olderHost.retrieval_page.items[0]).toMatchObject({received_at:null,feedback:null,method:null});
+    if (!(await sql`SELECT to_regclass('context_retrievals') IS NOT NULL AS installed`)[0].installed) return;
+    await sql`INSERT INTO context_retrievals(event_id,owner_id,session_id,task_id,instance_id,run_id,home_hash,
+        received_at,method,feedback,feedback_at,definition_included,history_included,rules_included,rule_digest)
+      SELECT 'private-event-'||i,CASE WHEN i=4 THEN 'other' ELSE 'owner' END,
+        CASE WHEN i=5 THEN 'gate' ELSE 'reads' END,
+        CASE WHEN i=6 THEN 'eligible' ELSE 'receipt-task' END,
+        'private-plugin','private-run',repeat('a',64),
+        CASE WHEN i<>3 THEN now()-interval '1 minute' END,
+        CASE WHEN i=1 THEN 'hook' WHEN i<>3 THEN 'read' END,
+        CASE WHEN i=1 THEN 'useful' WHEN i<>3 THEN 'not_useful' END,
+        CASE WHEN i<>3 THEN now() END,i=1,i=2,i=1,repeat('b',64)
+      FROM generate_series(1,6) i`;
+    const first = await read(query+'1&warning_page=1');
+    expect(first).toMatchObject({requests:6,bytes:7200,retrieval:{measured:6,tracked:3,received:2,rendered:1,
+      useful:1,not_useful:1,definition_bytes:2400,history_bytes:1200,rule_bytes:600}});
+    expect(first.retrieval_page.items).toHaveLength(5);
+    const [hook, manual, pending, wrongOwner, wrongSession] = first.retrieval_page.items;
+    expect(hook).toMatchObject({method:'hook',feedback:'useful',rules_included:true,bytes:1200,saved_bytes:100,
+      definition_included:true,history_included:false});
+    expect(Date.parse(hook.feedback_at)).toBeGreaterThanOrEqual(Date.parse(hook.received_at));
+    expect(Date.parse(hook.requested_at)).toBeGreaterThan(Date.parse(manual.requested_at));
+    expect(manual).toMatchObject({method:'read',feedback:'not_useful',rules_included:false,history_included:true});
+    expect(pending).toMatchObject({tracked:true,received_at:null,feedback:null,rules_included:null});
+    for (const row of [wrongOwner,wrongSession,(await read(query+'2')).retrieval_page.items[0]]) {
+      expect(row).toMatchObject({tracked:false,received_at:null,feedback:null});
+    }
+    expect(JSON.stringify(first)).not.toMatch(/private-|never-show|event_id|instance_id|home_hash|rule_digest|receipt|run_id/i);
+    const ranked = await read('?task_id=receipt-task&session_page=1');
+    expect(ranked.session_page.items[0]).toMatchObject({...first.retrieval,bytes:7200,saved_bytes:600});
+    expect(await read(query+'1&task_id=eligible')).toMatchObject({status:'unmeasured',retrieval_page:{items:[]}});
+    await sql`UPDATE context_retrievals SET feedback=NULL,feedback_at=NULL WHERE event_id='private-event-2'`;
+    expect((await read(query+'1')).retrieval).toMatchObject({received:2,useful:1,not_useful:0});
   });
 
   it('measures empty L1 checks separately from missing data and preserves the JSON Rules savings', async () => {
