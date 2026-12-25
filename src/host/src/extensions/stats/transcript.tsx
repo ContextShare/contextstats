@@ -63,6 +63,7 @@ export function useTranscriptTools({
     spotlight: selection,
     panel: <ContextUsageWindow.Provider value={usage}>
       <SessionStats sessionId={sessionId} open={open} onOpenChange={value => { setTarget(null); onOpenChange(value); }}
+        contextFirst={params.get('stats') === '1' && params.get('session') === sessionId && params.get('stats_view') === 'context'}
         busy={busy} timeline={view?.timeline} entries={view?.entries} spotlight={spotlight}
         decisionWaits={decisionWaits} progress={progress}
         notice={notice || (events?.length === 0 && messages.length ? 'Unmeasured activity. Only message timestamps and any available decision intervals are shown.' : '')}

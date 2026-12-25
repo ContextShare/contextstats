@@ -1,6 +1,6 @@
 {
   "id": "contextstats",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "contract": "stats.forest.v1",
   "additional_contracts": [
     "stats.timeline.v1",

@@ -5,6 +5,11 @@ export const panel = surface + ' shadow-sm';
 export const link = 'inline-flex min-h-10 items-center gap-1.5 rounded text-sm font-medium text-sky-700 hover:underline dark:text-sky-300';
 export const count = (value: number | null) => value == null ? 'Unmeasured' : value.toLocaleString();
 
+export const contextSize = (value: number) => {
+  const unit = value >= 1024**3 ? 3 : value >= 1024**2 ? 2 : value >= 1024 ? 1 : 0;
+  return (value / 1024**unit).toLocaleString(undefined,{maximumFractionDigits:1}) + ' ' + ['B','KiB','MiB','GiB'][unit];
+};
+
 export function duration(ms: number | null) {
   if (ms == null) return 'Unmeasured';
   if (ms < 1000) return count(ms) + ' ms';

@@ -19,8 +19,22 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.6.0 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.1 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
+
+## Context retrieval
+
+In **Compare sessions**, sort by **Input tokens** for reported model input
+or **Remote context** for response bytes over the selected dates. Open a
+size to see the session's retrieval history. **Remote context** also ranks
+receiving sessions with no recent messages. The report respects current
+ownership, including the owner of the task at the time of each request.
+
+The host uses the private receipt table when available. A read, a rendered
+prompt and a usefulness rating represent different evidence. Expand a
+request to see which parts of the task definition, history or rules were
+included. Older measurements retain their recorded sizes. Missing receipts
+and ratings remain unknown.
 
 ## Task forest and connected channels
 

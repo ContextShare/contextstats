@@ -26,6 +26,7 @@ export function useDashboardStats(urlSessionId: string, selectedId: string | und
       next.delete('stats');
       next.delete('stats_days');
       next.delete('stats_task');
+      next.delete('stats_view');
       router.replace(`/dashboard?${next}`, { scroll: false });
     }
   }, [router, params, linked, selectedId]);

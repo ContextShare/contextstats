@@ -3,47 +3,80 @@ import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight,
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionInsight, StatsOverview, StatsPage, StatsSort } from '@/lib/stats-overview';
 import { share } from './chart-data';
-import { control, count, duration, field, link, panel, quiet } from './display';
+import { contextSize, control, count, duration, field, link, panel, quiet } from './display';
 import { PartialTokenCoverage } from './partial-usage';
 import { ContextUsagePanel } from './context-usage';
 import { timelinePath } from './query';
 import type { SessionHealth } from '@/lib/session-health/contract';
-import { HealthSummary } from '@/components/session-health/summary';
+import { outcomes } from '@/components/session-health/summary';
 import { useHealth } from '@/components/session-health/use-health';
 
 const labels = {
-  title: 'Session', recent: 'Last active', timed: 'Measured', waiting: 'Waiting',
-  tokens: 'Tokens', tools: 'Tools', failures: 'Failures', retries: 'Retries',
+  title: 'Session', recent: 'Last active', input: 'Input tokens', context: 'Remote context', tokens: 'Tokens',
+  timed: 'Measured', waiting: 'Waiting', tools: 'Tools', failures: 'Failures', retries: 'Retries',
 } satisfies Record<StatsSort, string>;
-const columns = Object.keys(labels) as StatsSort[];
-const widths = ['21%', '12%', '10%', '10%', '10%', '8%', '8%', '8%', '13%'];
+const sorts = Object.keys(labels) as StatsSort[];
+type Metric = Exclude<StatsSort,'title' | 'recent'>;
+const widths = {title: 18, recent: 10, input: 9, context: 10, tokens: 9, timed: 8, waiting: 8, tools: 5, failures: 6, retries: 5};
 
-function SessionRow({ session, days, expanded, toggle, health }: {
+function metrics(row: SessionInsight): Record<Metric,number | null> {
+  return {input: row.usage.input, context: row.context_bytes, tokens: row.usage.total, timed: row.timed_ms, waiting: row.wait_ms,
+    tools: row.tools, failures: row.failures, retries: row.retries};
+}
+
+function Signal({label, description}: {label: string; description: string}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return <span className="relative mt-1 block text-xs font-normal" data-session-health>
+    <button type="button" className="rounded py-1 text-left text-sky-800 underline decoration-dotted underline-offset-4 dark:text-sky-300"
+      aria-describedby={id} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+      onPointerEnter={event => { if (event.pointerType === 'mouse') setOpen(true); }}
+      onPointerLeave={event => { if (event.pointerType === 'mouse') setOpen(false); }}
+      onClick={() => setOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+      {label}
+    </button>
+    <span id={id} role="tooltip" hidden={!open}
+      className="absolute left-0 top-full z-10 w-56 max-w-full rounded bg-slate-900 p-2 leading-5 text-white shadow-md dark:bg-slate-100 dark:text-slate-950">
+      {description}
+    </span>
+  </span>;
+}
+
+function Signals({data}: {data: SessionHealth}) {
+  return <>
+    {data.activity === 'waiting_approval' && <Signal label="Waiting for approval" description="An open decision for this task needs your response." />}
+    {data.activity === 'working' && <Signal label="Working" description="The agent recently reported active work in this session." />}
+    {data.activity === 'interrupted' && <Signal label="Turn interrupted" description="The latest recorded turn was cancelled." />}
+    {data.owner && <Signal label={'Owner · ' + outcomes[data.owner]} description="The owner marked this outcome for the current recording. The task has its own status." />}
+    {!data.owner && data.agent && <Signal label={'Agent suggests · ' + outcomes[data.agent]} description="The agent proposed this outcome. The owner can review it in the recording." />}
+    {data.superseded && <Signal label="Review changes" description="The recording or task has changed since the owner reviewed it." />}
+  </>;
+}
+
+function SessionRow({ session, days, expanded, toggle, health, visible }: {
   days: StatsOverview['days'];
   session: SessionInsight; expanded: boolean; toggle: () => void; health?: SessionHealth;
+  visible: Metric[];
 }) {
   const label = useId();
   const details = useId();
   const { title, last_active, usage, timed_ms, wait_ms } = session;
-  const metrics = [
-    ['timed', duration(timed_ms)], ['waiting', duration(wait_ms)], ['tokens', count(usage.total)],
-    ['tools', count(session.tools)], ['failures', count(session.failures)], ['retries', count(session.retries)],
-  ] as const;
+  const values = metrics(session);
   const extra = [
     ['Elapsed time', duration(session.elapsed_ms)], ['Time unmeasured', duration(session.unmeasured_ms)],
     ['Waiting share of measured time', share(wait_ms, timed_ms) ?? 'Unmeasured'],
     ['Input', count(usage.input)], ['Cached input', count(usage.cached)],
     ['Output', count(usage.output)], ['Reasoning output', count(usage.reasoning)],
-  ];
+  ].filter(([,value]) => value !== 'Unmeasured');
   const active = new Date(last_active);
   return <>
     <tr role="row" className="grid grid-cols-3 items-start gap-y-3 border-t border-slate-200 p-3 text-xs tabular-nums dark:border-slate-800 sm:px-5 lg:table-row lg:hover:bg-slate-50 dark:lg:hover:bg-slate-800/50">
       <th scope="row" role="rowheader" className="col-span-3 min-w-0 text-left [overflow-wrap:anywhere] lg:py-3 lg:pl-5 lg:pr-2">
         <h3 id={label} className={'text-sm font-semibold ' + (expanded ? '' : 'line-clamp-2')} dir="auto">{title}</h3>
-        <span dir="auto" className={'mt-1 font-normal ' + quiet + (expanded ? ' block' : ' line-clamp-1')}>
-          {session.project_name ?? 'Unassigned'}
-        </span>
-        {health && <span className="mt-1 block" data-session-health><HealthSummary data={health} /></span>}
+        {session.project_name && <span dir="auto" className={'mt-1 font-normal ' + quiet + (expanded ? ' block' : ' line-clamp-1')}>
+          {session.project_name}
+        </span>}
+        {health && <Signals data={health} />}
       </th>
       <td role="cell" className={'col-span-3 min-w-0 text-left lg:px-1 lg:py-3 ' + quiet}>
         <span className="lg:hidden">Active </span>
@@ -52,11 +85,18 @@ function SessionRow({ session, days, expanded, toggle, health }: {
           <span className="lg:mt-1 lg:block">{active.toLocaleTimeString(undefined, { timeStyle: 'short' })}</span>
         </time>
       </td>
-      {metrics.map(([id, value]) => <td key={id} role="cell" data-metric={id}
-        className="min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right">
+      {visible.map(id => <td key={id} role="cell" data-metric={id}
+        className={'min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right ' +
+          (values[id] === null ? 'hidden lg:table-cell' : '')}>
         <span className={'mb-1 block lg:hidden ' + quiet}>{labels[id]}</span>
-        <span className={value === 'Unmeasured' ? quiet + ' text-[11px]' :
-          id === 'failures' && session.failures ? 'font-semibold text-rose-700 dark:text-rose-300' : 'font-medium'}>{value}</span>
+        {values[id] === null ? <span className={quiet} title="No measurement reported">
+          <span aria-hidden>—</span><span className="sr-only">No measurement reported</span>
+        </span> : id === 'context' ? <Link prefetch={false} href={timelinePath(session.id,days)+'&stats_view=context'}
+          className="font-medium text-sky-800 hover:underline dark:text-sky-300" aria-describedby={label}>
+          {contextSize(values[id])}
+        </Link> : <span className={id === 'failures' && session.failures ? 'font-semibold text-rose-700 dark:text-rose-300' : 'font-medium'}>
+          {id === 'timed' || id === 'waiting' ? duration(values[id]) : count(values[id])}
+        </span>}
         {id === 'tokens' && usage.total !== null && session.partial.missing_total > 0 &&
           <span className="block text-[11px] text-amber-800 dark:text-amber-300">Partial</span>}
       </td>)}
@@ -73,20 +113,20 @@ function SessionRow({ session, days, expanded, toggle, health }: {
       </td>
     </tr>
     <tr id={details} hidden={!expanded} role="row" className={expanded ? 'block lg:table-row' : 'hidden'}>
-      <td role="cell" colSpan={widths.length} className="block px-3 pb-3 lg:table-cell lg:px-5">
+      <td role="cell" colSpan={visible.length + 3} className="block px-3 pb-3 lg:table-cell lg:px-5">
         {expanded && <div role="region" aria-labelledby={label} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+          {!!extra.length && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             {extra.map(([name, value]) => <div key={name}>
               <dt className={'text-xs ' + quiet}>{name}</dt>
               <dd className="mt-1 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{value}</dd>
             </div>)}
-          </dl>
+          </dl>}
           <PartialTokenCoverage partial={session.partial} />
           <ContextUsagePanel sessionId={session.id} />
-          <p className={'mt-3 text-xs leading-5 ' + quiet}>
-            Cached input and reasoning output are subsets. Waiting is part of measured time.
-            Elapsed time spans reported events. The timeline can extend to additional message timestamps.
-          </p>
+          {health && !health.verified && <p className={'mt-3 text-xs leading-5 ' + quiet}>
+            No sync receipt confirms this recording.{' '}
+            <Link className="underline" prefetch={false} href={'/settings?session='+encodeURIComponent(session.id)+'#diagnostics'}>Check sync</Link>
+          </p>}
         </div>}
       </td>
     </tr>
@@ -101,6 +141,9 @@ export type ComparisonProps = {
 
 export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const { sessions, page, limit, sort, order, total, has_more } = data;
+  const visible = sorts.filter((id): id is Metric =>
+    id !== 'title' && id !== 'recent' && sessions.some(session => metrics(session)[id] !== null));
+  const columns: StatsSort[] = ['title','recent',...visible];
   const health = useHealth(sessions.map(session => session.id));
   const [expanded, setExpanded] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -135,7 +178,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
         <label className={'flex min-w-0 items-center gap-2 text-sm ' + quiet}>Sort
           <select aria-label="Sort sessions" value={sort} onChange={event => by(event.target.value as StatsSort)}
             aria-disabled={pending} className={field}>
-            {columns.map(column => <option key={column} value={column}>{labels[column]}</option>)}
+            {sorts.map(column => <option key={column} value={column}>{labels[column]}</option>)}
           </select>
         </label>
         <button type="button" className={control} aria-disabled={pending} onClick={() => by(sort)}
@@ -150,10 +193,18 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
         </label>
       </div>
     </div>
+    <details className={'px-4 pb-3 text-xs leading-5 sm:px-5 ' + quiet}>
+      <summary className="w-fit cursor-pointer py-1 font-medium hover:underline">How to read metrics</summary>
+      <p>Remote context counts response bytes for the selected days. Open a size to review what the client received.</p>
+      <p>Input tokens include cached input. Tokens include input and output. Both cover the full session. Partial totals omit reports missing enough data to calculate a total.</p>
+      <p>Measured time counts overlapping actions once and includes waiting. Elapsed time spans recorded events. Times are local.</p>
+      <p>A dash means the agent reported no measurement. Missing values sort last. Open Details for context retrieval and sync checks.</p>
+    </details>
     <table role="table" aria-label="Session comparison" aria-busy={pending}
       className={'block w-full table-fixed text-left lg:table ' + (pending ? 'opacity-60' : '')}>
       <colgroup className="hidden lg:table-column-group">
-        {widths.map((width, i) => <col key={i} style={{ width }} />)}
+        {columns.map(id => <col key={id} style={{ width: widths[id]+'%' }} />)}
+        <col style={{ width: '12%' }} />
       </colgroup>
       <thead role="rowgroup" className="hidden bg-slate-50 text-xs lg:table-header-group dark:bg-slate-950">
         <tr role="row">
@@ -169,13 +220,12 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
         </tr>
       </thead>
       <tbody role="rowgroup" className="block lg:table-row-group">
-        {sessions.map(session => <SessionRow key={session.id} session={session} expanded={expanded === session.id}
+        {sessions.map(session => <SessionRow key={session.id} session={session} visible={visible} expanded={expanded === session.id}
           days={data.days} health={health.items?.get(session.id)}
           toggle={() => setExpanded(expanded === session.id ? null : session.id)} />)}
       </tbody>
     </table>
     <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-3 sm:px-5 dark:border-slate-800">
-      <p className={quiet + ' text-xs'}>Unmeasured values sort last. Times are local.</p>
       <nav aria-label="Session pages" className="flex min-w-0 flex-wrap items-center gap-1">
         {([['First page', ChevronsLeft, 1], ['Previous page', ChevronLeft, page - 1]] as const).map(([name, Icon, next]) =>
           <button type="button" key={name} className={control} aria-label={name} disabled={page === 1 || pending}

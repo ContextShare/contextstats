@@ -55,6 +55,7 @@ function Summary({timeline:t, activity, turn}: {timeline:Timeline;activity:Retur
 type Props = {
   sessionId: string;
   open: boolean;
+  contextFirst?: boolean;
   onOpenChange: (value: boolean) => void;
   busy: boolean;
   timeline?: Timeline;
@@ -69,10 +70,13 @@ type Props = {
 };
 
 type Group = {kind:'keys';keys:string[]} | {kind:'range'} | {kind:'untimed'} | null;
-export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, entries = empty, decisionWaits, progress, spotlight, notice, error, refresh, choose }: Props) {
+export function SessionStats({ sessionId, open, contextFirst = false, onOpenChange, busy, timeline, entries = empty, decisionWaits, progress, spotlight, notice, error, refresh, choose }: Props) {
   const body=useId();
   const toggle=useRef<HTMLButtonElement>(null);
   const scroller=useRef<HTMLDivElement>(null);
+  const [contextOnly,setContextOnly]=useState(contextFirst);
+  useEffect(()=>{ setContextOnly(contextFirst); },[contextFirst,sessionId,open]);
+  useEffect(()=>{ if(scroller.current)scroller.current.scrollTop=0; },[contextOnly]);
   useEffect(()=>{
     const pane=scroller.current;
     if(!pane)return;
@@ -200,6 +204,7 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
   const source=spotlight?.fromMessage?spotlight.entry.row.key:null;
   useEffect(()=>{
     if(!source)return;
+    setContextOnly(false);
     setKind('all');setQuery('');setTurn(0);setWindow(null);setRange(null);setGroup(null);
     setKey(source);setInspecting(true);
   },[source]);
@@ -218,7 +223,10 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
     style={open ? { height: `clamp(9rem, ${size}%, max(9rem, 100% - 7rem))` } : undefined}
     className="flex min-w-0 shrink-0 flex-col border-t border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
     onKeyDown={event => {
-      if (open && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); escape(); }
+        if (open && event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          if (contextOnly) setContextOnly(false); else escape();
+        }
     }}>
     {open && <div role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Resize session stats"
       aria-valuemin={30} aria-valuemax={78} aria-valuenow={size} aria-valuetext={`${size}%`}
@@ -238,7 +246,7 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
       }}>
       <span className="h-0.5 w-12 rounded bg-slate-400 group-hover:bg-sky-600" />
     </div>}
-    <div className="flex shrink-0 items-center justify-between gap-1 border-b border-slate-100 px-2 dark:border-slate-800">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-1 border-b border-slate-100 px-2 dark:border-slate-800">
       <button type="button" ref={toggle} aria-expanded={open} aria-controls={open ? body : undefined} aria-label="Session stats"
         className="inline-flex min-h-10 items-center gap-2 rounded px-1 text-sm font-semibold text-sky-800 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-slate-900"
         onClick={() => open ? close() : onOpenChange(true)}>
@@ -246,9 +254,13 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronUp size={14} aria-hidden />}
       </button>
       {open && <div className="flex items-center gap-0.5">
-        <button type="button" className={action} onClick={reset} aria-label="Reset stats filters" title="Reset stats filters">
-          <RotateCcw size={15} aria-hidden />
+        <button type="button" className={action+' px-1 text-xs font-medium'} aria-controls={body}
+          onClick={()=>setContextOnly(value=>!value)}>
+          {contextOnly ? 'Timeline' : 'Context retrieval'}
         </button>
+        {!contextOnly && <button type="button" className={action} onClick={reset} aria-label="Reset stats filters" title="Reset stats filters">
+          <RotateCcw size={15} aria-hidden />
+        </button>}
         <button type="button" className={action} disabled={busy} onClick={refresh} aria-label="Refresh session stats" title="Refresh session stats">
           <RefreshCw size={15} aria-hidden className={busy ? 'animate-spin' : ''} />
         </button>
@@ -258,7 +270,7 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
       </div>}
     </div>
     {open && <div id={body} ref={scroller} className={styles.dock}>
-      {error ? <p role="alert" className={styles.notice}>{error}</p>
+      {contextOnly ? null : error ? <p role="alert" className={styles.notice}>{error}</p>
         : busy || !timeline || !activity ? <p role="status" className={styles.notice}>
           Loading session stats… {progress?progress.toLocaleString()+' records loaded':''}
         </p>
@@ -315,7 +327,7 @@ export function SessionStats({ sessionId, open, onOpenChange, busy, timeline, en
               origin={domain?.[0]??0} grouped={!!group} open={inspect} back={back} returnToChart={returnToChart} jump={choose}/>
           </div>
         </>}
-      <div className="px-3 pb-2"><ContextUsagePanel sessionId={sessionId} /></div>
+      <div className="px-3 pb-2"><ContextUsagePanel sessionId={sessionId} showUnavailable={contextOnly} /></div>
     </div>}
   </section>;
 }
