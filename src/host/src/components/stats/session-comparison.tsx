@@ -12,8 +12,8 @@ import { outcomes } from '@/components/session-health/summary';
 import { useHealth } from '@/components/session-health/use-health';
 
 const labels = {
-  title: 'Session', recent: 'Last active', input: 'Input tokens', context: 'Remote context', tokens: 'Tokens',
-  timed: 'Measured', waiting: 'Waiting', tools: 'Tools', failures: 'Failures', retries: 'Retries',
+  title: 'Session', recent: 'Last active', input: 'Input tokens', context: 'Remote context', tokens: 'Total tokens',
+  timed: 'Measured time', waiting: 'Waiting', tools: 'Tool calls', failures: 'Failures', retries: 'Retries',
 } satisfies Record<StatsSort, string>;
 const sorts = Object.keys(labels) as StatsSort[];
 type Metric = Exclude<StatsSort,'title' | 'recent'>;
@@ -63,6 +63,8 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
   const { title, last_active, usage, timed_ms, wait_ms } = session;
   const values = metrics(session);
   const extra = [
+    ['Measured time', duration(session.timed_ms)], ['Waiting', duration(session.wait_ms)],
+    ['Tool calls', count(session.tools)], ['Failures', count(session.failures)], ['Retries', count(session.retries)],
     ['Elapsed time', duration(session.elapsed_ms)], ['Time unmeasured', duration(session.unmeasured_ms)],
     ['Waiting share of measured time', share(wait_ms, timed_ms) ?? 'Unmeasured'],
     ['Input', count(usage.input)], ['Cached input', count(usage.cached)],
@@ -115,7 +117,7 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
     <tr id={details} hidden={!expanded} role="row" className={expanded ? 'block lg:table-row' : 'hidden'}>
       <td role="cell" colSpan={visible.length + 3} className="block px-3 pb-3 lg:table-cell lg:px-5">
         {expanded && <div role="region" aria-labelledby={label} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
-          {!!extra.length && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+          {!!extra.length && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {extra.map(([name, value]) => <div key={name}>
               <dt className={'text-xs ' + quiet}>{name}</dt>
               <dd className="mt-1 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{value}</dd>
@@ -140,9 +142,18 @@ export type ComparisonProps = {
 };
 
 export function SessionComparison({ data, pending, change }: ComparisonProps) {
-  const { sessions, page, limit, sort, order, total, has_more } = data;
-  const visible = sorts.filter((id): id is Metric =>
-    id !== 'title' && id !== 'recent' && sessions.some(session => metrics(session)[id] !== null));
+  const { sessions, page, limit, sort, order, measured, has_more } = data;
+  const total = data.compared ?? data.total;
+  const byContext = sort==='input' || sort==='context';
+  // Keep the comparison about context costs. Only promote secondary
+  // counters for an explicit sort or failures that need attention.
+  const visible = sorts.filter((id): id is Metric => {
+    if (id==='title' || id==='recent') return false;
+    if (id===sort || id==='input' || id==='context' || id==='tokens')
+      return sessions.some(session => metrics(session)[id] !== null);
+    return id==='failures' && sessions.some(session => (session.failures ?? 0)>0);
+  });
+  if (byContext) visible.sort((a,b)=>Number(b===sort)-Number(a===sort));
   const columns: StatsSort[] = ['title','recent',...visible];
   const health = useHealth(sessions.map(session => session.id));
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -151,6 +162,11 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const pages = Math.ceil(total / limit);
   const start = (page - 1) * limit;
   const SortIcon = order === 'asc' ? ArrowUp : ArrowDown;
+  useEffect(() => {
+    // The initial URL can arrive before the private report has loaded.
+    if (location.hash==='#compare-sessions' && window.scrollY === 0)
+      heading.current?.scrollIntoView({block:'start'});
+  }, []);
   useEffect(() => {
     if (pending || !jump.current) return;
     jump.current = false;
@@ -161,20 +177,26 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
     if (pending) return;
     setExpanded(null);
     jump.current = next.page !== undefined;
-    change({ limit, sort, order, page: 1, ...next });
+    change({ limit, sort, order, measured, page: 1, ...next });
   }
   function by(column: StatsSort) {
     const direction = column === sort ? (order === 'asc' ? 'desc' : 'asc') : column === 'title' ? 'asc' : 'desc';
-    request({ sort: column, order: direction });
+    request({ sort: column, order: direction, measured: column===sort ? measured : column==='input' || column==='context' });
   }
   return <section className={panel} aria-labelledby="compare-sessions">
     <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
       <div>
         <h2 id="compare-sessions" ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold">Compare sessions</h2>
         <p role="status" className={'mt-1 text-xs ' + quiet}>{pending ? 'Updating sessions…' :
-          count(start + 1) + '–' + count(start + sessions.length) + ' of ' + count(total) + (total === 1 ? ' session' : ' sessions')}</p>
+          total===0 ? 'No measurements for this window' : count(start + 1) + '–' + count(start + sessions.length) + ' of ' + count(total) + (total === 1 ? ' session' : ' sessions')}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+        {byContext && <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}
+          title={'Only include sessions with a recorded value for '+labels[sort].toLowerCase()}>
+          <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
+            onChange={event=>request({measured:event.target.checked})} />
+          Only measured
+        </label>}
         <label className={'flex min-w-0 items-center gap-2 text-sm ' + quiet}>Sort
           <select aria-label="Sort sessions" value={sort} onChange={event => by(event.target.value as StatsSort)}
             aria-disabled={pending} className={field}>
@@ -195,12 +217,12 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
     </div>
     <details className={'px-4 pb-3 text-xs leading-5 sm:px-5 ' + quiet}>
       <summary className="w-fit cursor-pointer py-1 font-medium hover:underline">How to read metrics</summary>
-      <p>Remote context counts response bytes for the selected days. Open a size to review what the client received.</p>
-      <p>Input tokens include cached input. Tokens include input and output. Both cover the full session. Partial totals omit reports missing enough data to calculate a total.</p>
+      <p>Remote context counts bytes the site sent during the selected days. Open a size to check receipt and feedback.</p>
+      <p>Input tokens include cached input. Total tokens include input and output. Both cover the full session. Partial totals omit reports missing enough data to calculate a total.</p>
       <p>Measured time counts overlapping actions once and includes waiting. Elapsed time spans recorded events. Times are local.</p>
-      <p>A dash means the agent reported no measurement. Missing values sort last. Open Details for context retrieval and sync checks.</p>
+      <p>A dash means no measurement was recorded. Only measured hides missing values and includes recorded zeros. Open Details for timing, tools, context retrieval and sync checks.</p>
     </details>
-    <table role="table" aria-label="Session comparison" aria-busy={pending}
+    {total>0 && <table role="table" aria-label="Session comparison" aria-busy={pending}
       className={'block w-full table-fixed text-left lg:table ' + (pending ? 'opacity-60' : '')}>
       <colgroup className="hidden lg:table-column-group">
         {columns.map(id => <col key={id} style={{ width: widths[id]+'%' }} />)}
@@ -224,8 +246,8 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
           days={data.days} health={health.items?.get(session.id)}
           toggle={() => setExpanded(expanded === session.id ? null : session.id)} />)}
       </tbody>
-    </table>
-    <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-3 sm:px-5 dark:border-slate-800">
+    </table>}
+    {pages>1 && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-3 sm:px-5 dark:border-slate-800">
       <nav aria-label="Session pages" className="flex min-w-0 flex-wrap items-center gap-1">
         {([['First page', ChevronsLeft, 1], ['Previous page', ChevronLeft, page - 1]] as const).map(([name, Icon, next]) =>
           <button type="button" key={name} className={control} aria-label={name} disabled={page === 1 || pending}
@@ -235,6 +257,6 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
           <button type="button" key={name} className={control} aria-label={name} disabled={!has_more || pending}
             onClick={() => request({ page: next })}><Icon size={16} aria-hidden /></button>)}
       </nav>
-    </footer>
+    </footer>}
   </section>;
 }

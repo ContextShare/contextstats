@@ -32,6 +32,7 @@ export function overviewPath(days: StatsOverview['days'], query: StatsPage) {
   if (query.limit !== firstPage.limit) params.set('limit', String(query.limit));
   if (query.sort !== firstPage.sort) params.set('sort', query.sort);
   if (query.sort !== firstPage.sort || query.order !== firstPage.order) params.set('order', query.order);
+  if (query.measured) params.set('measured','1');
   return '/api/v1/stats?' + params;
 }
 
@@ -42,9 +43,11 @@ function hasMetrics(m: EfficiencyMetrics) {
 }
 
 export function checkOverview(data: StatsOverview, days: StatsOverview['days'], query: StatsPage) {
-  if (data.days !== days || data.sort !== query.sort || data.order !== query.order || data.limit !== query.limit ||
+  const compared = data.compared ?? data.total;
+  if (!!query.measured !== !!data.measured || !Number.isSafeInteger(compared) || compared<0 || compared>data.total ||
+    (query.measured && data.compared===undefined) || data.days !== days || data.sort !== query.sort || data.order !== query.order || data.limit !== query.limit ||
     !Number.isSafeInteger(data.total) || data.total < 0 ||
-    data.page !== Math.min(query.page, Math.max(1, Math.ceil(data.total / query.limit))) ||
+    data.page !== Math.min(query.page, Math.max(1, Math.ceil(compared / query.limit))) ||
     !data.summary?.usage || !data.summary.partial || !data.summary.coverage || !data.summary.paired ||
     !hasMetrics(data.efficiency?.overall) || data.efficiency.overall.sessions !== data.total ||
     !Array.isArray(data.efficiency.projects) ||

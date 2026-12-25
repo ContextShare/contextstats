@@ -129,7 +129,7 @@ function Optimizations({data}: {data: ContextUsage}) {
     <strong>{contextSize(history)} of history.</strong> Save a checkpoint with the last decision and next step before switching sessions.
   </p>;
   if (home && home.history>data.home_sessions && !home.history_saved_bytes) return <p>
-    <strong>{count(home.history)} full refreshes.</strong> Reuse the last task revision when refreshing context.
+    <strong>{count(home.history)} full refreshes · {contextSize(home.bytes)} sent.</strong> Keep the same session for follow-ups and reuse its last task revision until the brief changes.
   </p>;
   return null;
 }
@@ -138,8 +138,9 @@ function RetrievalRow({row}: {row: ContextRetrieval}) {
   const time = new Date(row.requested_at);
   const action = row.result === 'unchanged' ? 'Unchanged' : row.result === 'rules_only' ? 'Rules only'
     : row.kind === 'L1' ? 'Home context' : kinds[row.kind];
-  const status = row.method === 'hook' ? 'Prompt rendered' : row.method === 'read' ? 'Client read'
-    : row.tracked ? 'No receipt' : row.result === 'unchanged' ? null : 'Sent';
+  const emptyPrompt = row.method === 'hook' && !row.definition_included && !row.history_included && !row.rules_included;
+  const status = emptyPrompt ? 'No text added' : row.method === 'hook' ? 'Prompt rendered' : row.method === 'read' ? 'Client read'
+    : row.result === 'unchanged' ? null : 'Sent';
   const content = [
     ['Task definition',row.definition_bytes,row.definition_included],
     ['Task history',row.history_bytes,row.history_included],
@@ -175,7 +176,9 @@ function RetrievalRow({row}: {row: ContextRetrieval}) {
           <dd><time dateTime={row.feedback_at}>{new Date(row.feedback_at).toLocaleString()}</time></dd></div>}
       </dl>
       {row.definition_bytes === null && <p className={quiet}>This record has no text breakdown or client receipt.</p>}
-      {row.received_at && !row.feedback && <p className={quiet}>No usefulness rating reported.</p>}
+      {row.tracked && !row.received_at && <p className={quiet}>The plugin hasn’t confirmed receipt.</p>}
+      {emptyPrompt && <p className={quiet}>The plugin received this response and omitted all three text sections.</p>}
+      {row.received_at && !emptyPrompt && !row.feedback && <p className={quiet}>No usefulness rating reported.</p>}
     </details>
   </li>;
 }

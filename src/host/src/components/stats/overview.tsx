@@ -47,6 +47,7 @@ export function Overview({ children, ...comparison }: ComparisonProps & { childr
     <p className={'mt-2 text-sm ' + quiet}>No unarchived sessions were active in the last {data.days} days.</p>
   </section>;
   return <>
+    <SessionComparison {...comparison} />
     <Totals summary={data.summary} total={data.total} />
     <ProjectTrend trend={data.trend} days={data.days} summary={data.summary} />
     <div className="grid gap-4 lg:grid-cols-2">
@@ -55,6 +56,5 @@ export function Overview({ children, ...comparison }: ComparisonProps & { childr
     </div>
     <Efficiency report={data.efficiency} days={data.days} />
     {children}
-    <SessionComparison {...comparison} />
   </>;
 }

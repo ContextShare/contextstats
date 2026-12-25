@@ -25,10 +25,15 @@ JavaScript ESM with no dependencies.
 ## Context retrieval
 
 In **Compare sessions**, sort by **Input tokens** for reported model input
-or **Remote context** for response bytes over the selected dates. Open a
+or **Remote context** for response bytes over the selected dates. Both
+rankings start with measured sessions, including measured zeros. Clear
+**Only measured** to include sessions missing that value. Open a
 size to see the session's retrieval history. **Remote context** also ranks
 receiving sessions with no recent messages. The report respects current
 ownership, including the owner of the task at the time of each request.
+Open **Details** for timing, tools, retries and recording checks. Sorting
+by one of these measurements brings it into the table. The failure column
+appears when the page has a failure or when sorting by failures.
 
 The host uses the private receipt table when available. A read, a rendered
 prompt and a usefulness rating represent different evidence. Expand a
