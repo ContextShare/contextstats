@@ -141,7 +141,7 @@ describe('Stats overview projections', () => {
     const dates = utcDays(trend, days);
     expect(dates).toEqual(['2025-12-29', '2025-12-30', '2025-12-31', '2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04']);
     const lines = projectLines(trend, dates, 'total');
-    expect(lines.map(line => line.name)).toEqual(['<New>', 'Unassigned']);
+    expect(lines.map(line => line.name)).toEqual(['<New>', 'No project']);
     expect(lines[0].values).toEqual([null, null, 100, null, null, null, null]);
     expect(lines[1].values[3]).toBe(0);
     expect(lines[1].total).toBe(0);
@@ -160,12 +160,12 @@ describe('Stats overview projections', () => {
     const row = trend.projects[1];
     trend.projects.push({ ...row, id: 'private-other', days: [] },
       { ...row, id: 'private-third', name: '<New> (project 1)' },
-      { ...row, id: 'private-fourth', name: 'Unassigned' });
+      { ...row, id: 'private-fourth', name: 'No project' });
     const labels = (measure: 'total' | 'input') =>
       new Map(projectLines(trend, dates, measure).map(line => [line.id, line.name]));
     const initial = labels('total');
     expect(new Set(initial.values()).size).toBe(trend.projects.length);
-    expect(initial.get(null)).toBe('Unassigned');
+    expect(initial.get(null)).toBe('No project');
     expect([...initial.values()].join()).not.toContain('private');
     trend.projects.reverse();
     const next = labels('input');
@@ -224,7 +224,10 @@ describe('Stats overview markup', () => {
     const row=data.sessions[0];
     row.project_name=null;
     row.retries=0;
-    const original=render(data).split('aria-label="Session comparison"')[1];
+    const report=render(data);
+    const original=report.split('aria-label="Session comparison"')[1].split('</table>')[0];
+    expect(report).toContain('No project');
+    expect(original).not.toContain('No project');
     expect(original).not.toMatch(/data-metric="(tools|timed|failures|retries)"|Unassigned|Activity unknown|Recording unverified/);
     expect(original).toContain('data-metric="context"');
     expect(render({...data, sort:'tools'})).toContain('data-metric="tools"');
