@@ -1,41 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import postgres from 'postgres';
+import { randomBytes } from 'node:crypto';
+import { isolatedPostgres, type TestSql } from './isolated-postgres';
 import type { StatsForest } from '../src/lib/stats-forest';
 
-const base = process.env.PCP_TEST_DATABASE_URL;
-const url = base ? new URL(base) : undefined;
-const enabled = !!url && /test/i.test(url.pathname) && (
-  ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || /^pcp-dbtest-(?:\d+|local)-\d+-db$/.test(url.hostname)
-);
+const database = isolatedPostgres('forest');
 
-describe.skipIf(!enabled)('personal Stats forest (isolated PostgreSQL)', () => {
-  const database = 'pcp_test_forest_' + randomUUID().replaceAll('-', '');
+describe.skipIf(!database.enabled)('personal Stats forest (isolated PostgreSQL)', () => {
   const adminToken = randomBytes(32).toString('hex');
-  let created = false;
-  let raw: ReturnType<typeof postgres>;
+  let raw: TestSql;
   let route: typeof import('../src/app/api/v1/stats/forest/route');
   let web: typeof import('../src/lib/web-session');
 
   beforeAll(async () => {
-    if (!enabled || !url) throw new Error('Stats forest requires a disposable test database');
-    const admin = postgres(url.toString(), {max: 1});
-    try {
-      await admin`CREATE DATABASE ${admin(database)}`;
-      created = true;
-    } finally { await admin.end(); }
-    url.pathname = '/' + database;
-    vi.stubEnv('DATABASE_URL', url.toString());
-    vi.stubEnv('PCP_STATS_ENABLED', 'true');
-    vi.stubEnv('PCP_OIDC_REQUIRED_GROUP', '');
-    vi.stubEnv('PCP_BREAK_GLASS_ADMIN_LOGIN', '0');
-    vi.stubEnv('PCP_APP_URL', 'https://pcp.test');
-    vi.stubEnv('PCP_INSTANCE_SECRET', randomBytes(32).toString('hex'));
-    vi.stubEnv('PCP_ADMIN_TOKEN', adminToken);
-    execFileSync(process.execPath, ['scripts/deploy-init.js'], {env: process.env, stdio: 'pipe', timeout: 20000});
-    raw = postgres(url.toString(), {onnotice: () => {}});
+    raw = await database.migrate({
+      PCP_STATS_ENABLED: 'true', PCP_BREAK_GLASS_ADMIN_LOGIN: '0',
+      PCP_APP_URL: 'https://pcp.test', PCP_ADMIN_TOKEN: adminToken,
+    });
     web = await import('../src/lib/web-session');
     route = await import('../src/app/api/v1/stats/forest/route');
     await raw`INSERT INTO users(id,oidc_issuer,oidc_sub,display_name)
@@ -43,14 +24,7 @@ describe.skipIf(!enabled)('personal Stats forest (isolated PostgreSQL)', () => {
         'gates','reader','foreign','brief','links','policy','described','rounds','signals','anchors']) AS u(id)`;
   }, 30000);
 
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await raw?.end();
-    if (!created || !base) return;
-    const admin = postgres(base, {max: 1});
-    try { await admin`DROP DATABASE ${admin(database)} WITH (FORCE)`; }
-    finally { await admin.end(); }
-  });
+  afterAll(database.close);
 
   async function read(cookie?: string, query = '', status = 200, bearer?: string) {
     const headers: Record<string, string> = {};

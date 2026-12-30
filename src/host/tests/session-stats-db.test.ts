@@ -4,14 +4,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import postgres from 'postgres';
+import { isolatedPostgres, type TestSql } from './isolated-postgres';
 import { STATS_BODY_BYTES, STATS_PAGE_SIZE, STATS_SESSION_LIMIT } from '../src/lib/session-stats/contract';
 
-const base = process.env.PCP_TEST_DATABASE_URL;
-const url = base ? new URL(base) : undefined;
-const enabled = !!url && /test/i.test(url.pathname) && (
-  ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || /^pcp-dbtest-(?:\d+|local)-\d+-db$/.test(url.hostname)
-);
+const database = isolatedPostgres('stats');
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const credential = () => 'pcpi_' + randomBytes(32).toString('hex');
 const key = (i: number) => i.toString(16).padStart(64, '0');
@@ -41,10 +37,8 @@ async function response(result: Promise<Response>, status = 200) {
   return json;
 }
 
-describe.skipIf(!enabled)('session statistics (disposable PostgreSQL)', () => {
-  const database = 'pcp_test_stats_' + randomUUID().replaceAll('-', '');
-  let created = false;
-  let raw: ReturnType<typeof postgres>;
+describe.skipIf(!database.enabled)('session statistics (disposable PostgreSQL)', () => {
+  let raw: TestSql;
   let lifecycle: typeof import('../src/app/api/v1/plugin/lifecycle/route');
   let sync: typeof import('../src/app/api/v1/plugin/sync/route');
   let stats: typeof import('../src/app/api/v1/plugin/session-stats/route');
@@ -58,20 +52,11 @@ describe.skipIf(!enabled)('session statistics (disposable PostgreSQL)', () => {
   }
 
   beforeAll(async () => {
-    if (!enabled || !url) throw new Error('Session stats require a disposable test database');
-    const admin = postgres(url.toString(), {max: 1});
-    try {
-      await admin.unsafe(`CREATE DATABASE "${database}"`);
-      created = true;
-    } finally { await admin.end(); }
-    url.pathname = '/' + database;
-    vi.stubEnv('DATABASE_URL', url.toString());
-    vi.stubEnv('PCP_STATS_ENABLED', 'true');
-    vi.stubEnv('PCP_OIDC_REQUIRED_GROUP', '');
-    vi.stubEnv('PCP_BREAK_GLASS_ADMIN_LOGIN', '0');
-    vi.stubEnv('PCP_APP_URL', 'https://pcp.test');
-    vi.stubEnv('PCP_INSTANCE_SECRET', randomBytes(32).toString('hex'));
-    raw = postgres(url.toString(), {onnotice: () => {}});
+    await database.create({
+      PCP_STATS_ENABLED: 'true', PCP_OIDC_REQUIRED_GROUP: '', PCP_BREAK_GLASS_ADMIN_LOGIN: '0',
+      PCP_APP_URL: 'https://pcp.test', PCP_INSTANCE_SECRET: randomBytes(32).toString('hex'),
+    });
+    raw = database.connect();
     const env = {...process.env, PCP_ADMIN_TOKEN: randomBytes(32).toString('hex')};
     execFileSync(process.execPath, ['scripts/deploy-init.js'], {env, stdio: 'pipe', timeout: 20000});
     const {runtimeDatabaseReady} = createRequire(import.meta.url)('../deploy/jenkins/verify_runtime.js');
@@ -104,14 +89,7 @@ describe.skipIf(!enabled)('session statistics (disposable PostgreSQL)', () => {
     review = await import('../src/app/api/v1/sessions/[id]/stats/route');
   }, 30000);
 
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await raw?.end();
-    if (!created || !base) return;
-    const admin = postgres(base, {max: 1});
-    try { await admin.unsafe(`DROP DATABASE "${database}" WITH (FORCE)`); }
-    finally { await admin.end(); }
-  });
+  afterAll(database.close);
 
   const submit = (body: object | string, auth: Auth = token) =>
     stats.POST(request('plugin/session-stats', auth, body));

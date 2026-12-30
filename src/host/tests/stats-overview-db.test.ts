@@ -2,14 +2,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import postgres from 'postgres';
+import { isolatedPostgres, type TestSql } from './isolated-postgres';
 import type { StatsOverview } from '../src/lib/stats-overview';
 
-const base = process.env.PCP_TEST_DATABASE_URL;
-const url = base ? new URL(base) : undefined;
-const enabled = !!url && /test/i.test(url.pathname) && (
-  ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || /^pcp-dbtest-(?:\d+|local)-\d+-db$/.test(url.hostname)
-);
+const database = isolatedPostgres('overview');
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const epoch = Date.UTC(2020, 0, 1);
 const unknown = {input: null, output: null, cached: null, reasoning: null, total: null};
@@ -22,44 +18,26 @@ type Event = {
   input?: number; output?: number; cached?: number; reasoning?: number; total?: number;
 };
 
-describe.skipIf(!enabled)('personal Stats overview (isolated PostgreSQL)', () => {
-  const database = 'pcp_test_overview_' + randomUUID().replaceAll('-', '');
+describe.skipIf(!database.enabled)('personal Stats overview (isolated PostgreSQL)', () => {
   const adminToken = randomBytes(32).toString('hex');
-  let created = false;
-  let raw: ReturnType<typeof postgres>;
+  let raw: TestSql;
   let route: typeof import('../src/app/api/v1/stats/route');
   let web: typeof import('../src/lib/web-session');
 
   beforeAll(async () => {
-    if (!enabled || !url) throw new Error('Stats overview requires a disposable test database');
-    const admin = postgres(url.toString(), {max: 1});
-    try {
-      await admin.unsafe(`CREATE DATABASE "${database}"`);
-      created = true;
-    } finally { await admin.end(); }
-    url.pathname = '/' + database;
-    vi.stubEnv('DATABASE_URL', url.toString());
-    vi.stubEnv('PCP_STATS_ENABLED', 'true');
-    vi.stubEnv('PCP_APPROVAL_ENABLED', 'true');
-    vi.stubEnv('PCP_OIDC_REQUIRED_GROUP', '');
-    vi.stubEnv('PCP_BREAK_GLASS_ADMIN_LOGIN', '0');
-    vi.stubEnv('PCP_APP_URL', 'https://pcp.test');
-    vi.stubEnv('PCP_INSTANCE_SECRET', randomBytes(32).toString('hex'));
+    await database.create({
+      PCP_STATS_ENABLED: 'true', PCP_APPROVAL_ENABLED: 'true', PCP_OIDC_REQUIRED_GROUP: '',
+      PCP_BREAK_GLASS_ADMIN_LOGIN: '0', PCP_APP_URL: 'https://pcp.test',
+      PCP_INSTANCE_SECRET: randomBytes(32).toString('hex'),
+    });
     const env = {...process.env, PCP_ADMIN_TOKEN: adminToken};
     execFileSync(process.execPath, ['scripts/deploy-init.js'], {env, stdio: 'pipe', timeout: 20000});
-    raw = postgres(url.toString(), {onnotice: () => {}});
+    raw = database.connect();
     web = await import('../src/lib/web-session');
     route = await import('../src/app/api/v1/stats/route');
   }, 30000);
 
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await raw?.end();
-    if (!created || !base) return;
-    const admin = postgres(base, {max: 1});
-    try { await admin.unsafe(`DROP DATABASE "${database}" WITH (FORCE)`); }
-    finally { await admin.end(); }
-  });
+  afterAll(database.close);
 
   async function account(id: string): Promise<Browser> {
     await raw`INSERT INTO users(id, oidc_issuer, oidc_sub, display_name)

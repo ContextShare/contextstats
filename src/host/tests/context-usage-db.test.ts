@@ -1,44 +1,25 @@
-import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
-import postgres from 'postgres';
+import { isolatedPostgres, type TestSql } from './isolated-postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const base = process.env.PCP_TEST_DATABASE_URL;
-const target = base ? new URL(base) : undefined;
-const safe = target && /test/i.test(target.pathname) && (
-  ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) || /^pcp-dbtest-(?:\d+|local)-\d+-db$/.test(target.hostname)
-);
+const database = isolatedPostgres('usage');
 
 const bytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data), 'utf8');
 const root = 'https://pcp.test/api/v1/stats/context-usage';
 
-describe.skipIf(!safe)('core context bandwidth and private Stats reports (isolated PostgreSQL)', () => {
-  const name = 'pcp_test_usage_' + randomUUID().replaceAll('-', '');
+describe.skipIf(!database.enabled)('core context bandwidth and private Stats reports (isolated PostgreSQL)', () => {
   const token = randomBytes(32).toString('hex');
-  let created = false;
-  let sql: ReturnType<typeof postgres>;
+  let sql: TestSql;
   let route: typeof import('../src/app/api/v1/stats/context-usage/route');
   let web: typeof import('../src/lib/web-session');
   let usage: typeof import('../src/lib/context-usage');
   let owner: string, admin: string;
 
   beforeAll(async () => {
-    if (!safe || !target || !base) throw new Error('Context usage tests require an isolated test database');
-    const bootstrap = postgres(base, {max:1});
-    try {
-      await bootstrap`CREATE DATABASE ${bootstrap(name)}`;
-      created = true;
-    } finally { await bootstrap.end(); }
-    target.pathname = '/' + name;
-    vi.stubEnv('DATABASE_URL', target.href);
-    vi.stubEnv('PCP_STATS_ENABLED', 'true');
-    vi.stubEnv('PCP_OIDC_REQUIRED_GROUP', '');
-    vi.stubEnv('PCP_BREAK_GLASS_ADMIN_LOGIN', '1');
-    vi.stubEnv('PCP_ADMIN_TOKEN', token);
-    vi.stubEnv('PCP_INSTANCE_SECRET', randomBytes(32).toString('hex'));
-    execFileSync(process.execPath, ['scripts/deploy-init.js'], {env:process.env, stdio:'pipe', timeout:20_000});
-    sql = postgres(target.href, {onnotice: () => {}});
+    sql = await database.migrate({
+      PCP_STATS_ENABLED: 'true', PCP_BREAK_GLASS_ADMIN_LOGIN: '1', PCP_ADMIN_TOKEN: token,
+    });
     await sql`INSERT INTO users(id,oidc_issuer,oidc_sub,display_name,is_admin) VALUES
       ('owner','https://id.test','one','One',false),('other','https://id.test','two','Two',true)`;
     await sql`INSERT INTO tasks(id,title,owner_user_id)
@@ -62,14 +43,7 @@ describe.skipIf(!safe)('core context bandwidth and private Stats reports (isolat
     admin = (await web.createWebSession('other')).sessionValue;
   }, 30000);
 
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await sql?.end();
-    if (!created || !base) return;
-    const bootstrap = postgres(base, {max:1});
-    try { await bootstrap`DROP DATABASE ${bootstrap(name)} WITH (FORCE)`; }
-    finally { await bootstrap.end(); }
-  });
+  afterAll(database.close);
 
   async function read(query = '', status = 200, cookie: string | null = owner, bearer?: string) {
     const headers: Record<string,string> = {};
