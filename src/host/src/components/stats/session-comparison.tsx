@@ -1,9 +1,12 @@
 import Link from 'next/link';
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChartNoAxesGantt, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionInsight, StatsOverview, StatsPage, StatsSort } from '@/lib/stats-overview';
 import { share } from './chart-data';
-import { contextSize, control, count, duration, field, link, panel, quiet } from './display';
+import { contextSize, control, count, detailHints, duration, field, metricHints, panel, quiet } from './display';
+import { ContextHelp } from '@/components/context-help';
+import { Table } from '@cdk/table';
+import { Pager } from '@cdk/pager';
 import { PartialTokenCoverage } from './partial-usage';
 import { ContextUsagePanel } from './context-usage';
 import { timelinePath } from './query';
@@ -17,7 +20,7 @@ const labels = {
 } satisfies Record<StatsSort, string>;
 const sorts = Object.keys(labels) as StatsSort[];
 type Metric = Exclude<StatsSort,'title' | 'recent'>;
-const widths = {title: 18, recent: 10, input: 9, context: 10, tokens: 9, timed: 8, waiting: 8, tools: 5, failures: 6, retries: 5};
+const widths = {title: 220, recent: 124, input: 136, context: 156, tokens: 136, timed: 144, waiting: 114, tools: 118, failures: 114, retries: 104};
 
 function metrics(row: SessionInsight): Record<Metric,number | null> {
   return {input: row.usage.input, context: row.context_bytes, tokens: row.usage.total, timed: row.timed_ms, waiting: row.wait_ms,
@@ -25,20 +28,8 @@ function metrics(row: SessionInsight): Record<Metric,number | null> {
 }
 
 function Signal({label, description}: {label: string; description: string}) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
   return <span className="relative mt-1 block text-xs font-normal" data-session-health>
-    <button type="button" className="rounded py-1 text-left text-sky-800 underline decoration-dotted underline-offset-4 dark:text-sky-300"
-      aria-describedby={id} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-      onPointerEnter={event => { if (event.pointerType === 'mouse') setOpen(true); }}
-      onPointerLeave={event => { if (event.pointerType === 'mouse') setOpen(false); }}
-      onClick={() => setOpen(true)} onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
-      {label}
-    </button>
-    <span id={id} role="tooltip" hidden={!open}
-      className="absolute left-0 top-full z-10 w-56 max-w-full rounded bg-slate-900 p-2 leading-5 text-white shadow-md dark:bg-slate-100 dark:text-slate-950">
-      {description}
-    </span>
+    <ContextHelp text label={label} help={description} />
   </span>;
 }
 
@@ -63,12 +54,13 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
   const { title, last_active, usage, timed_ms, wait_ms } = session;
   const values = metrics(session);
   const extra = [
-    ['Measured time', duration(session.timed_ms)], ['Waiting', duration(session.wait_ms)],
-    ['Tool calls', count(session.tools)], ['Failures', count(session.failures)], ['Retries', count(session.retries)],
-    ['Elapsed time', duration(session.elapsed_ms)], ['Time unmeasured', duration(session.unmeasured_ms)],
-    ['Waiting share of measured time', share(wait_ms, timed_ms) ?? 'Unmeasured'],
-    ['Input', count(usage.input)], ['Cached input', count(usage.cached)],
-    ['Output', count(usage.output)], ['Reasoning output', count(usage.reasoning)],
+    ['Measured time', duration(session.timed_ms), metricHints.timed], ['Waiting', duration(session.wait_ms), metricHints.waiting],
+    ['Tool calls', count(session.tools), metricHints.tools], ['Failures', count(session.failures), metricHints.failures],
+    ['Retries', count(session.retries), metricHints.retries], ['Elapsed time', duration(session.elapsed_ms), detailHints.elapsed],
+    ['Time unmeasured', duration(session.unmeasured_ms), detailHints.unmeasured],
+    ['Waiting share of measured time', share(wait_ms, timed_ms) ?? 'Unmeasured', detailHints.waitShare],
+    ['Input', count(usage.input), metricHints.input], ['Cached input', count(usage.cached), detailHints.cached],
+    ['Output', count(usage.output), detailHints.output], ['Reasoning output', count(usage.reasoning), detailHints.reasoning],
   ].filter(([,value]) => value !== 'Unmeasured');
   const active = new Date(last_active);
   return <>
@@ -81,7 +73,7 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
         {health && <Signals data={health} />}
       </th>
       <td role="cell" className={'col-span-3 min-w-0 text-left lg:px-1 lg:py-3 ' + quiet}>
-        <span className="lg:hidden">Active </span>
+        <span className="lg:hidden">Active<ContextHelp label={labels.recent} help={metricHints.recent} /> </span>
         <time dateTime={last_active}>
           {active.toLocaleDateString(undefined, { dateStyle: 'medium' })}{' '}
           <span className="lg:mt-1 lg:block">{active.toLocaleTimeString(undefined, { timeStyle: 'short' })}</span>
@@ -90,8 +82,8 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
       {visible.map(id => <td key={id} role="cell" data-metric={id}
         className={'min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right ' +
           (values[id] === null ? 'hidden lg:table-cell' : '')}>
-        <span className={'mb-1 block text-[11px] tracking-tight min-[380px]:text-xs min-[380px]:tracking-normal lg:hidden ' + quiet}>
-          {labels[id]}
+        <span className={'mb-1 flex items-center text-[11px] tracking-tight min-[380px]:text-xs min-[380px]:tracking-normal lg:hidden ' + quiet}>
+          <span>{labels[id]}</span><ContextHelp label={labels[id]} help={metricHints[id]} />
         </span>
         {values[id] === null ? <span className={quiet} title="No measurement reported">
           <span aria-hidden>—</span><span className="sr-only">No measurement reported</span>
@@ -105,14 +97,16 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
           <span className="block text-[11px] text-amber-800 dark:text-amber-300">Partial</span>}
       </td>)}
       <td role="cell" className="col-span-3 lg:py-1 lg:pl-1 lg:pr-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-1 lg:flex-col lg:items-end">
+        <div className="flex items-center gap-1 lg:justify-end">
           <Link href={timelinePath(session.id, days)} prefetch={false}
-            className={link + ' lg:min-h-8 lg:text-xs'} aria-describedby={label}>
-            View timeline <ArrowRight size={14} aria-hidden />
+            className="inline-flex size-10 items-center justify-center rounded text-sky-800 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-950"
+            title="View timeline" aria-label="View timeline" aria-describedby={label}>
+            <ChartNoAxesGantt size={18} aria-hidden />
           </Link>
-          <button type="button" aria-expanded={expanded} aria-controls={details} aria-describedby={label}
-            className={'inline-flex min-h-10 items-center gap-1 rounded text-sm font-medium hover:underline lg:min-h-8 lg:text-xs ' + quiet}
-            onClick={toggle}>Details <ChevronDown size={14} aria-hidden className={expanded ? 'rotate-180' : ''} /></button>
+          <button type="button" aria-expanded={expanded} aria-controls={details} aria-describedby={label} aria-label="Details"
+            title={expanded ? 'Hide details' : 'Show details'}
+            className={'inline-flex size-10 items-center justify-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 ' + quiet}
+            onClick={toggle}><ChevronDown size={18} aria-hidden className={expanded ? 'rotate-180' : ''} /></button>
         </div>
       </td>
     </tr>
@@ -120,15 +114,15 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
       <td role="cell" colSpan={visible.length + 3} className="block px-3 pb-3 lg:table-cell lg:px-5">
         {expanded && <div role="region" aria-labelledby={label} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
           {!!extra.length && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            {extra.map(([name, value]) => <div key={name}>
-              <dt className={'text-xs ' + quiet}>{name}</dt>
+            {extra.map(([name, value, hint]) => <div key={name}>
+              <dt className={'flex items-center text-xs ' + quiet}><span>{name}</span><ContextHelp label={name} help={hint} /></dt>
               <dd className="mt-1 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{value}</dd>
             </div>)}
           </dl>}
           <PartialTokenCoverage partial={session.partial} />
           <ContextUsagePanel sessionId={session.id} />
           {health && !health.verified && <p className={'mt-3 text-xs leading-5 ' + quiet}>
-            No sync receipt confirms this recording.{' '}
+            No sync receipt.{' '}
             <Link className="underline" prefetch={false} href={'/settings?session='+encodeURIComponent(session.id)+'#diagnostics'}>Check sync</Link>
           </p>}
         </div>}
@@ -144,7 +138,7 @@ export type ComparisonProps = {
 };
 
 export function SessionComparison({ data, pending, change }: ComparisonProps) {
-  const { sessions, page, limit, sort, order, measured, has_more } = data;
+  const { sessions, page, limit, sort, order, measured } = data;
   const total = data.compared ?? data.total;
   const byContext = sort==='input' || sort==='context';
   // Keep the comparison about context costs. Only promote secondary
@@ -195,22 +189,26 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
           count(total) + (total === 1 ? ' session' : ' sessions')}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-        <label className={'flex min-w-0 items-center gap-2 text-sm ' + quiet}>Sort
+        <div className="flex min-w-0 items-center gap-1">
           <select aria-label="Sort sessions" value={sort} onChange={event => by(event.target.value as StatsSort)}
             aria-disabled={pending} className={field}>
             {sorts.map(column => <option key={column} value={column}>{labels[column]}</option>)}
           </select>
-        </label>
+          <ContextHelp label="session sorting" help={metricHints[sort]} />
+        </div>
         <button type="button" className={control} aria-disabled={pending} onClick={() => by(sort)}
+          title={order === 'asc' ? 'Sort descending' : 'Sort ascending'}
           aria-label={order === 'asc' ? 'Sort descending' : 'Sort ascending'}>
-          <SortIcon size={16} aria-hidden /><span className="hidden sm:inline">{order === 'asc' ? 'Ascending' : 'Descending'}</span>
+          <SortIcon size={16} aria-hidden />
         </button>
-        {byContext && <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}
-          title={'Only include sessions with a recorded value for '+labels[sort].toLowerCase()}>
-          <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
-            onChange={event=>request({measured:event.target.checked})} />
-          Only measured
-        </label>}
+        {byContext && <div className="inline-flex items-center">
+          <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}>
+            <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
+              onChange={event=>request({measured:event.target.checked})} />
+            Only measured
+          </label>
+          <ContextHelp label="Only measured" help={detailHints.measured} />
+        </div>}
         {total > 10 && <label className={'flex items-center gap-2 text-sm ' + quiet}>Rows
           <select aria-label="Sessions per page" value={limit} aria-disabled={pending} className={field}
             onChange={event => request({ limit: Number(event.target.value) as StatsPage['limit'] })}>
@@ -219,52 +217,35 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
         </label>}
       </div>
     </div>
-    <details className={'px-4 pb-3 text-xs leading-5 sm:px-5 ' + quiet}>
-      <summary className="w-fit cursor-pointer py-1 font-medium hover:underline">How to read metrics</summary>
-      <p>Remote context counts bytes the site sent during the selected days. Open a size to check receipt and feedback.</p>
-      <p>Input tokens include cached input. Total tokens include input and output. Both cover the full session. Partial totals omit incomplete reports.</p>
-      <p>When sorting by input, sessions without input counts follow in order of remote context, total tokens, then recent activity.</p>
-      <p>Measured time counts overlapping actions once and includes waiting. Elapsed time spans recorded events. Times are local.</p>
-      <p>A dash means no measurement was recorded. Only measured hides missing values and includes recorded zeros. Open Details for timing, tools, context retrieval and sync checks.</p>
-    </details>
-    {total>0 && <table role="table" aria-label="Session comparison" aria-busy={pending}
-      className={'block w-full table-fixed text-left lg:table ' + (pending ? 'opacity-60' : '')}>
-      <caption className="sr-only">
-        Sorted by {labels[sort].toLowerCase()}, {order === 'asc' ? 'ascending' : 'descending'}.
-      </caption>
-      <colgroup className="hidden lg:table-column-group">
-        {columns.map(id => <col key={id} style={{ width: widths[id]+'%' }} />)}
-        <col style={{ width: '12%' }} />
-      </colgroup>
-      <thead role="rowgroup" className="hidden bg-slate-50 text-xs lg:table-header-group dark:bg-slate-950">
-        <tr role="row">
-          {columns.map((column, i) => <th key={column} scope="col"
-            aria-sort={column !== sort ? undefined : order === 'asc' ? 'ascending' : 'descending'}
-            className={i === 0 ? 'pl-5' : 'px-1 ' + (i > 1 ? 'text-right' : '')}>
+    {total>0 && <Table label="Session comparison" busy={pending} storageKey="pcp_stats_columns"
+      className={'block w-full table-fixed text-left lg:table ' + (pending ? 'opacity-60' : '')}
+      headClassName="hidden bg-slate-50 text-xs lg:table-header-group dark:bg-slate-950"
+      bodyClassName="block lg:table-row-group"
+      caption={<>Sorted by {labels[sort].toLowerCase()}, {order === 'asc' ? 'ascending' : 'descending'}.</>}
+      columns={[
+        ...columns.map((column, i) => ({
+          key: column, label: labels[column], initial: widths[column], min: i === 0 ? 152 : 102,
+          sort: column !== sort ? undefined : order === 'asc' ? 'ascending' as const : 'descending' as const,
+          className: 'pr-3 ' + (i === 0 ? 'pl-5' : 'pl-1 ' + (i > 1 ? 'text-right' : '')),
+          header: <>
             <button type="button" aria-disabled={pending} aria-label={'Sort by ' + labels[column].toLowerCase()}
-              onClick={() => by(column)} className="inline-flex min-h-10 items-center gap-0.5 font-medium hover:underline">
-              {labels[column]}{sort === column && <SortIcon size={12} aria-hidden />}
+              onClick={() => by(column)}
+              className="inline-flex min-h-10 max-w-[calc(100%-1.5rem)] items-center gap-0.5 align-middle font-medium hover:underline">
+              <span className="[overflow-wrap:anywhere]">{labels[column]}</span>
+              {sort === column && <SortIcon size={12} className="shrink-0" aria-hidden />}
             </button>
-          </th>)}
-          <th scope="col"><span className="sr-only">Session actions</span></th>
-        </tr>
-      </thead>
-      <tbody role="rowgroup" className="block lg:table-row-group">
-        {sessions.map(session => <SessionRow key={session.id} session={session} visible={visible} expanded={expanded === session.id}
-          days={data.days} health={health.items?.get(session.id)}
-          toggle={() => setExpanded(expanded === session.id ? null : session.id)} />)}
-      </tbody>
-    </table>}
+            <ContextHelp label={labels[column]} help={metricHints[column]} />
+          </>,
+        })),
+        { key: 'actions', label: 'Session actions', initial: 112, min: 104, header: <span className="sr-only">Session actions</span> },
+      ]}>
+      {sessions.map(session => <SessionRow key={session.id} session={session} visible={visible} expanded={expanded === session.id}
+        days={data.days} health={health.items?.get(session.id)}
+        toggle={() => setExpanded(expanded === session.id ? null : session.id)} />)}
+    </Table>}
     {pages>1 && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-3 sm:px-5 dark:border-slate-800">
-      <nav aria-label="Session pages" className="flex min-w-0 flex-wrap items-center gap-1">
-        {([['First page', ChevronsLeft, 1], ['Previous page', ChevronLeft, page - 1]] as const).map(([name, Icon, next]) =>
-          <button type="button" key={name} className={control} aria-label={name} disabled={page === 1 || pending}
-            onClick={() => request({ page: next })}><Icon size={16} aria-hidden /></button>)}
-        <span className="mx-1 text-xs tabular-nums">{count(page)} of {count(pages)}</span>
-        {([['Next page', ChevronRight, page + 1], ['Last page', ChevronsRight, pages]] as const).map(([name, Icon, next]) =>
-          <button type="button" key={name} className={control} aria-label={name} disabled={!has_more || pending}
-            onClick={() => request({ page: next })}><Icon size={16} aria-hidden /></button>)}
-      </nav>
+      <Pager label="Session" edges page={page} total={total} limit={limit} busy={pending}
+        buttonClassName={control} change={page => request({page})} />
     </footer>}
   </section>;
 }

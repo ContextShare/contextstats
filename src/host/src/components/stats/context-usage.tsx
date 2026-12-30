@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { Pager } from '@cdk/pager';
+import { ContextHelp } from '@/components/context-help';
 import { uiAuthHeaders } from '@/lib/client-auth';
 import {
   contextKinds, contextLevels, contextThresholds as limits, warningPageSize, contextPageSize,
@@ -52,7 +54,10 @@ function HomeContext({ data }: { data: BootstrapUsage | null }) {
   if (!data) return <p className={quiet}>L1 history and savings · Unmeasured</p>;
   const saved = data.history_saved_bytes + data.rules_saved_bytes;
   return <div role="group" aria-label="Home context" className="rounded-md bg-sky-50 px-3 py-2 dark:bg-sky-950/40">
-    <p className="font-medium">L1 home context returned in {count(data.history)} of {requests(data.requests)}</p>
+    <div className="flex items-center">
+      <p className="font-medium">L1 home context returned in {count(data.history)} of {requests(data.requests)}</p>
+      <ContextHelp label="Home context" help="L1 can contain only a task brief and session list. Avoided bytes compare each refresh with sending a full L1 page and Rules." />
+    </div>
     {data.last_history_at && <p className={quiet}>Last home context response <time dateTime={data.last_history_at}>
       {new Date(data.last_history_at).toLocaleString()}</time></p>}
     <p className={quiet}>Rules only · {count(data.rules_only)} · Unchanged · {count(data.unchanged)}</p>
@@ -106,12 +111,8 @@ function FlaggedSessions({ value, single, taskId, pending, change }: Pages) {
         <Evidence row={row} />
       </li>)}
     </ul>
-    {total>warningPageSize && <nav aria-label="Flagged session pages" className="flex flex-wrap items-center justify-between gap-2 py-1">
-      <button type="button" disabled={pending || data.page===1} className={control}
-        onClick={() => change(data.page-1)}>Previous</button>
-      <button type="button" disabled={pending || start+data.items.length>=total} className={control}
-        onClick={() => change(data.page+1)}>Next</button>
-    </nav>}
+    <Pager label="Flagged session" page={data.page} total={total} limit={warningPageSize}
+      busy={pending} buttonClassName={control} change={change} />
   </div>;
 }
 
@@ -222,10 +223,8 @@ function Retrievals({value, single, taskId, pending, change}: Pages) {
       </li>)}
       {history?.items.map((row,i) => <RetrievalRow key={data.page+'-'+row.requested_at+'-'+i} row={row} />)}
     </ol>
-    {total>contextPageSize && <nav aria-label={label+' pages'} className="flex flex-wrap items-center justify-between gap-2 py-1">
-      <button type="button" className={control} disabled={pending || data.page===1} onClick={()=>change(data.page-1)}>Previous</button>
-      <button type="button" className={control} disabled={pending || start+data.items.length>=total} onClick={()=>change(data.page+1)}>Next</button>
-    </nav>}
+    <Pager label={label} page={data.page} total={total} limit={contextPageSize}
+      busy={pending} buttonClassName={control} change={change} />
   </div>;
 }
 
@@ -257,9 +256,8 @@ function Metrics(props: Pages & {primary: Pages}) {
           <p>Task definition {bytes(evidence.definition_bytes ?? 0)} · Task history {bytes(evidence.history_bytes ?? 0)} · Rules {bytes(evidence.rule_bytes ?? 0)}</p>
           <p className={quiet}>Text measured for {count(evidence.measured)} of {requests(value.requests)}.
             {evidence.received > 0 && <> The plugin added task or rule text to {count(evidence.rendered)} {evidence.rendered === 1 ? 'prompt' : 'prompts'}.</>}
-            {' '}Included means some text appeared in a prompt or command output. Feedback rates the whole response.</p>
+            <ContextHelp label="Text included" help="Included means some text appeared in a prompt or command output. Feedback rates the whole response." /></p>
         </>}
-        <p className={quiet}>Response sizes use uncompressed JSON bytes. Client receipt alone cannot confirm model use.</p>
         <p className={quiet}>{props.taskId ? 'Requests count under this task even if the session later moved. Subtasks are excluded.'
           : props.single ? 'Includes requests across all task assignments.'
           : 'The window uses request dates, regardless of when each session last sent a message.'}</p>
@@ -269,11 +267,14 @@ function Metrics(props: Pages & {primary: Pages}) {
         <HomeContext data={value.l1} />
         {value.bytes ? <div className="flex flex-wrap gap-x-4 gap-y-1">
           <span className={quiet}>Share of response bytes</span>
+          <ContextHelp label="Share of response bytes" help="Task and session shares include discovery requests and can overlap." />
           <span>Other tasks <strong>{share(value.other_task_bytes, value.bytes)}</strong></span>
           <span>Other sessions <strong>{share(value.other_session_bytes, value.bytes)}</strong></span>
         </div> : <p className={quiet}>No response body to apportion.</p>}
         {value.content_reads > 0 && <p>Direct history · {requests(value.content_reads)} with text · {bytes(value.content_bytes)} total ·{' '}
-          {bytes(value.external_content_bytes)} from other tasks or sessions ({share(value.external_content_bytes, value.content_bytes)})</p>}
+          {bytes(value.external_content_bytes)} from other tasks or sessions ({share(value.external_content_bytes, value.content_bytes)})
+          <ContextHelp label="Direct history" help="Drift counts UTF-8 bytes of task descriptions, user, assistant and correction messages. Each external passage counts once per response. Older records may also include tool output or system messages." />
+        </p>}
         {value.content_sessions ? <>
           {!props.single && <p className={quiet}>Drift evaluated in {count(value.content_sessions)} of {count(value.home_sessions)}{' '}
             {value.home_sessions === 1 ? 'session' : 'sessions'} with recorded requests.</p>}
@@ -287,16 +288,10 @@ function Metrics(props: Pages & {primary: Pages}) {
           <ul className="my-1 list-disc space-y-1 pl-5">
             {value.reasons.map(reason => <li key={reason}>{explanations[reason]}</li>)}
           </ul>
-          <p>Each signal is evaluated per session. One task preview can include text from several sessions. Access is unchanged.</p>
+          <p>Access is unchanged.<ContextHelp label="Drift signals" help="Signals apply per session. A task preview may include several sessions. Search and refresh traffic is excluded. A warning cannot establish whether a response helped." /></p>
         </div>}
         {warned && <FlaggedSessions {...props} />}
         <p>{count(value.home_sessions)} measured {value.home_sessions === 1 ? 'session' : 'sessions'} · {count(value.other_tasks)} distinct other tasks ({bytes(value.other_task_bytes)}) · {count(value.other_sessions)} distinct other sessions ({bytes(value.other_session_bytes)})</p>
-        <p className={quiet}>L1 home context can consist of just a task brief and session list. Task and session shares include
-          discovery and can overlap. Drift uses UTF-8 bytes of descriptions and
-          user, assistant and correction messages returned by direct task and transcript requests. It counts each external passage
-          once per response. Search results and refreshes count toward traffic only. Older transcript counts may include tool
-          output and system messages. New measurements exclude both from drift.
-          A warning cannot establish whether a response helped or hurt the result.</p>
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
           <Breakdown label="Retrieval level" total={value.bytes} rows={contextLevels.map(level => ({
             name: levels[level], requests: 0, bytes: 0, ...value.by_level.find(item => item.level === level),
@@ -381,6 +376,7 @@ function UsageReport({ sessionId, taskId, path, days, showUnavailable }: {
     className={`${scope ? 'mt-3 border-t border-slate-200 pt-2 dark:border-slate-700' : panel + ' p-4'} min-w-0 space-y-1 text-xs leading-5 tabular-nums [overflow-wrap:anywhere]`}>
     <div className="flex flex-wrap items-center gap-x-2">
       <strong className="text-sm">{sessionId ? 'Context retrieval' : 'Remote context'}</strong>
+      <ContextHelp label="Context requests" help="Response sizes use uncompressed JSON bytes. A client receipt confirms delivery. It cannot establish model use." />
       <span className={quiet}>{scope || 'All sessions'} · Last {days} days</span>
     </div>
     {value && value !== 'error' && sessionId && taskId && <p className={quiet}>

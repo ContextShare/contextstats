@@ -88,9 +88,10 @@ function BindingTable({tasks,label,open,...actions}:Actions & {
       <span className={quiet} role="status">{count(matches.length)} of {count(tasks.length)} tasks</span>
     </div>
     <BulkTable key={JSON.stringify([status,term])} label={label} rows={matches} operations={operations}
+      storageKey="pcp_stats_binding_columns"
       rowId={t=>t.id} rowLabel={t=>t.title+' '+t.id} empty="No matching tasks. Check the search and status filters."
       className="w-full table-fixed text-left text-xs"
-      columns={[{key:'task',header:'Task'}, {key:'action',header:'Action',className:'w-24 pr-1 sm:w-44'}]}
+      columns={[{key:'task',header:'Task',min:116}, {key:'action',header:'Action',min:96,className:'w-24 pr-1 sm:w-44'}]}
       renderCells={(task,_,locked)=><>
         <th scope="row" className="py-1 pr-2 font-normal">
           <button type="button" disabled={locked} onClick={()=>actions.jump(task.id)}

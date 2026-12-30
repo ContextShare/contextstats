@@ -1,4 +1,5 @@
 import { panel as surface } from '@cdk/styles';
+import type { StatsSort } from '@/lib/stats-overview';
 
 export { quiet } from '@cdk/styles';
 export const panel = surface + ' shadow-sm';
@@ -23,3 +24,26 @@ export const control = field + ' inline-flex shrink-0 items-center justify-cente
 export const active = 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200';
 export const coverage = (measured: number, total: number) =>
   count(measured) + ' of ' + count(total) + (total === 1 ? ' session' : ' sessions');
+
+export const metricHints = {
+  title: 'Personal, unarchived sessions active within the selected days. Totals include all pages.',
+  recent: 'The later of session creation and the last message, in your local time.',
+  input: 'Input tokens include cached input over the full session. Missing counts sort after measured values by remote context, total tokens, then recent activity.',
+  context: 'Remote context counts bytes the site sent during the selected days. Open a size to check receipt and feedback.',
+  tokens: 'Full-session input plus output, using reported totals when available. Partial totals omit events with insufficient counts.',
+  timed: 'Measured time includes waiting. Overlapping action intervals count once within each session.',
+  waiting: 'Recorded waits for responses, queues, retries, tools, agents, decisions or sleep. Overlaps count once per session.',
+  tools: 'Recorded tool calls, including failed calls. A missing count means no tool calls were reported.',
+  failures: 'Failed tool calls and model requests. A session with no tool or model records has no measured failure count.',
+  retries: 'Explicitly recorded API retries. Without a retry record the count is unknown.',
+} satisfies Record<StatsSort, string>;
+
+export const detailHints = {
+  elapsed: 'Time from the earliest to the latest recorded event, including gaps.',
+  unmeasured: 'Elapsed time with no timed action. A gap does not establish that the session was idle.',
+  waitShare: 'Waiting as a share of measured time for sessions with both timings. A zero duration has no defined share.',
+  cached: 'Input tokens the provider served from cache. Already included in input.',
+  output: 'Output tokens reported for the full session, including reasoning tokens.',
+  reasoning: 'Reasoning tokens reported separately by the provider. Already included in output.',
+  measured: 'A dash means no measurement was recorded. Only measured hides missing values and keeps recorded zeros.',
+};

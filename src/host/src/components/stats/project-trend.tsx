@@ -1,6 +1,7 @@
 import { Table } from '@cdk/table';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ContextHelp } from '@/components/context-help';
 import type { StatsOverview } from '@/lib/stats-overview';
 import { axisStep, linePath, measures, projectLines, sumMeasured, utcDays, type TokenMeasure } from './chart-data';
 import { control, count, field, panel, quiet } from './display';
@@ -33,9 +34,10 @@ function ProjectFilter({ lines, ids, choose }: {
       <div className="flex flex-wrap items-center gap-2">
         <input type="search" aria-label="Find a project" placeholder="Find a project" value={search}
           className={field + ' flex-1 basis-44'} onChange={event => setSearch(event.target.value)} />
-        <button type="button" className={control} onClick={() => { choose(null); setSearch(''); }}>Reset projects</button>
+        <button type="button" className={control} aria-label="Reset projects" title="Reset projects"
+          onClick={() => { choose(null); setSearch(''); }}><RotateCcw size={16} aria-hidden /></button>
+        <ContextHelp label="Project selection" help={'Compare up to ' + colors.length + ' projects. Reset shows the highest counts for this measure.'} />
       </div>
-      <p className={quiet + ' my-2 text-xs'}>Compare up to {colors.length} projects. Reset shows the highest counts for this measure.</p>
       <div role="group" aria-label="Choose projects" className="grid max-h-52 gap-x-4 overflow-y-auto overscroll-contain p-1 sm:grid-cols-2 lg:grid-cols-3">
         {visible.map(line => {
           const checked = ids.includes(line.id);
@@ -145,15 +147,17 @@ export function ProjectTrend({ trend, days, summary }: Pick<StatsOverview, 'tren
   const inspect = (i: number) => setDay(dates[Math.max(0, Math.min(dates.length - 1, i))]);
   return <section className={panel + ' p-4 sm:p-5'} aria-labelledby="tokens-project">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="tokens-project" className="font-semibold">Tokens by project</h2>
+      <div className="flex items-center">
+        <h2 id="tokens-project" className="font-semibold">Tokens by project</h2>
+        <ContextHelp label="Tokens by project" help="Only dated usage within the UTC window appears here. Gaps mean no measurement was reported. Point, tap or use the arrow keys to inspect a day." />
+      </div>
       <select aria-label="Token measure" value={measure} className={field}
         onChange={event => { setMeasure(event.target.value as TokenMeasure); setDay(undefined); }}>
         {Object.entries(measures).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
     </div>
     <p className={quiet + ' mt-1 text-xs leading-5'}>
-      Tokens per UTC day · {displayDate(dates[0], true)} – {displayDate(dates[days - 1], true)}.
-      Only dated usage within this window appears here. Gaps mean no measurement was reported.
+      {displayDate(dates[0], true)} – {displayDate(dates[days - 1], true)} UTC
     </p>
     {(plotted !== null || !!outside) && <p className={quiet + ' mt-1 text-xs leading-5 tabular-nums'}>
       {plotted !== null && <><strong>{count(plotted)}</strong> {plotted === 1 ? 'token' : 'tokens'} plotted
@@ -167,7 +171,6 @@ export function ProjectTrend({ trend, days, summary }: Pick<StatsOverview, 'tren
     </p> : <div className="mt-5 grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
       <div className="min-w-0">
         <Plot lines={shown} dates={dates} cursor={cursor} inspect={inspect} measure={measure} />
-        <p className={'text-center text-xs leading-5 ' + quiet}>Point, tap or use the arrow keys to inspect a day.</p>
       </div>
       <div role="region" aria-label="Daily token details" className="min-w-0 rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
         <div className="flex items-center justify-between gap-1">
@@ -179,12 +182,13 @@ export function ProjectTrend({ trend, days, summary }: Pick<StatsOverview, 'tren
           <button type="button" aria-label="Next day" className={control}
             disabled={cursor === dates.length - 1} onClick={() => inspect(cursor + 1)}><ChevronRight size={16} aria-hidden /></button>
         </div>
-        <Table label="Project token usage" className="mt-3 w-full table-fixed text-right text-xs tabular-nums [overflow-wrap:anywhere]"
+        <Table label="Project token usage" storageKey="pcp_stats_project_columns"
+          className="mt-3 w-full table-fixed text-right text-xs tabular-nums [overflow-wrap:anywhere]"
           caption={measures[measure] + ' by project for ' + dates[cursor] + ' and the selected window'}
           headClassName={quiet} columns={[
-            { key: 'project', header: 'Project', className: 'w-[38%] text-left font-medium' },
-            { key: 'day', header: 'This day', className: 'font-medium' },
-            { key: 'period', header: days + ' days', className: 'font-medium' },
+            { key: 'project', header: 'Project', min: 94, className: 'w-[38%] text-left font-medium lg:pr-3' },
+            { key: 'day', header: 'This day', className: 'font-medium lg:pr-3' },
+            { key: 'period', header: days + ' days', className: 'font-medium lg:pr-3' },
           ]}>
           {shown.map((line, i) => <tr key={projectKey(line.id)} className="align-top">
             <th scope="row" className="pt-3 text-left font-medium">

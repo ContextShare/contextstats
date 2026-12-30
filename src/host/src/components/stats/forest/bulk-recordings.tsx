@@ -84,11 +84,11 @@ export function BulkRecordings({tasks,close,refresh}:Props) {
       {rows && <>
         <p className={quiet}>{count(tasks.length)} {tasks.length===1?'task':'tasks'} · {count(available)} eligible {available===1?'recording':'recordings'}</p>
         {!!errors && <p role="alert">Could not verify recordings for {count(errors)} {errors===1?'task':'tasks'}. Check your access and reload.</p>}
-        <BulkTable label="Task recordings" rows={rows} rowId={row=>row.key}
+        <BulkTable label="Task recordings" rows={rows} rowId={row=>row.key} storageKey="pcp_stats_recording_columns"
           rowLabel={({item,task})=>item ? item.title+' '+item.id : task.title+' '+task.id}
           selectable={row=>!!eligibleAction(row)}
           className="w-full table-fixed text-left text-sm"
-          columns={[{key:'recording',header:'Recording and task'}, {key:'status',header:'Action',className:'w-24 pr-2 sm:w-48'}]}
+          columns={[{key:'recording',header:'Recording and task',min:132}, {key:'status',header:'Action',min:96,className:'w-24 pr-2 sm:w-48'}]}
           operations={[operation('claim'),operation('restore')]}
           renderCells={row=>{
             const {task,item,note}=row;

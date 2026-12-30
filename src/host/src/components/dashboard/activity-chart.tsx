@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { coverageMs, inRange, type Activity, type Range, type TimedEvent } from '@/lib/stats/activity.mjs';
+import { ContextHelp } from '@/components/context-help';
 import { laneInfo } from './activity-labels';
 import { clock, duration, operationName, tokensReported } from './stats-display';
 import { clamp, intervalLabel, packEvents, ratio, sameRange, snapTime, zoomAt } from './stats-window';
@@ -55,7 +56,9 @@ const Track = memo(function Track({lane,view,selection,current,onChoose,width,to
   const rowHeight = touch?44:34;
   const sum = summary.ms === null ? (summary.count ? summary.count+' pt'+(summary.count===1?'':'s') : '—') : duration(summary.ms);
   return <div className={styles.lane} data-lane={id} style={{'--lane':info.color} as CSSProperties}>
-    <div className={styles.label} title={info.hint}><i aria-hidden />{info.label}</div>
+    <div className={styles.label}><i aria-hidden />
+      <ContextHelp text label={info.label} help={info.hint + ' Row totals use only the selected or visible interval.'} />
+    </div>
     <div data-track="" className={styles.track} style={{height:rowHeight*(group.some(g=>g.level>0)?2:1)}}>
       {ticks.map(t=><i key={t} className={styles.line} style={{left:ratio(t,view)*100+'%'}} />)}
       {group.map(({items,left,right,from,to,level}, index) => {

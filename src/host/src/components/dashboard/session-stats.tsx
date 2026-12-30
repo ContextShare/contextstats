@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { BarChart3, ChevronDown, ChevronUp, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronUp, List, Maximize2, RefreshCw, RotateCcw, Search, Timer, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ContextHelp } from '@/components/context-help';
 import { buildActivity, inRange, type ActivityEvent, type DecisionWait, type Range, type TimedEvent } from '@/lib/stats/activity.mjs';
 import type { Timeline, TimelineRow } from '@/lib/stats/timeline.mjs';
 import { clock, countReports, duration, matchesEvent, responseTiming, type Entry, type Spotlight } from './stats-display';
@@ -33,22 +34,22 @@ function Summary({timeline:t, activity, turn}: {timeline:Timeline;activity:Retur
       <span>{turn?'Turn '+turn.round:t.rounds.toLocaleString()+(t.rounds===1?' turn':' turns')}</span>
       <ChevronDown size={14} aria-hidden />
     </summary>
-    <p>{turn?'Turn':'Session'} totals stay fixed as you zoom. Timed actions count overlapping intervals once.
-      {' '}Turn time {timed(turn?turn.durationMs:t.activeMs)} includes waits. Missing durations are unmeasured.</p>
+    <p>Turn time <strong>{timed(turn?turn.durationMs:t.activeMs)}</strong>
+      <ContextHelp label="Turn time" help="Turn time includes waits. Elapsed spans recorded events. Timed actions count overlaps once. Unmeasured gaps have no timed action. Totals stay fixed while zooming." />
+    </p>
     {(timing.waits!==null||timing.elapsed!==null)&&<p className={styles.metrics}>
-      {timing.elapsed!==null&&<span>Response time <strong>{duration(timing.elapsed)}</strong></span>}
+      {timing.elapsed!==null&&<span>Response time <strong>{duration(timing.elapsed)}</strong>
+        <ContextHelp label="Response time" help="Response time may include streaming and tools. Model wait measures time to the first token and is included in recorded waits." />
+      </span>}
       {timing.firstToken!==null&&<span>Model wait <strong>{duration(timing.firstToken)}</strong></span>}
       {timing.waits!==null&&<span>All recorded waits <strong>{duration(timing.waits)}</strong></span>}
     </p>}
-    {timing.elapsed!==null&&<p>Response time can include streaming and tools.
-      {' '}{timing.firstToken===null?'No separate request-to-first-token interval was recorded.'
-        :'Model wait measures time to the first token and is included in recorded waits.'}</p>}
+    {timing.elapsed!==null&&timing.firstToken===null&&<p>No first-token interval recorded.</p>}
     {activity.range&&<p>Start {clock(activity.range[0],true)} · End {clock(activity.range[1],true)} (local time)</p>}
-    <p>{totals.measured.toLocaleString()} token {totals.measured===1?'report':'reports'}. Filter by Token reports to inspect each one.
-      {' '}A dash means that counter was absent.</p>
+    <p>{totals.measured.toLocaleString()} token {totals.measured===1?'report':'reports'}
+      <ContextHelp label="Token reports" help="Filter by Token reports to inspect each event. A dash means the counter was absent. Cached input and reasoning output are already included." />
+    </p>
     <TokenBreakdown usage={totals.usage} counts={counts} reports={totals.measured}/>
-    <p>Cached input and reasoning output are already included. A point gives one timestamp.
-      Drag across any row to select, scroll to zoom and Shift-scroll to pan. Use Shift and arrow keys on the ruler for millisecond selection.</p>
   </details>;
 }
 
@@ -294,9 +295,10 @@ export function SessionStats({ sessionId, open, contextFirst = false, onOpenChan
               {Array.from({length:timeline.rounds},(_,i)=><option key={i} value={i+1}>Turn {i+1}</option>)}
             </select>:<input type="number" aria-label="Turn" className={styles.turnNumber} min={1} max={timeline.rounds}
               placeholder="All turns" value={turn||''} onChange={e=>{setTurn(clampTurn(Number(e.target.value),timeline.rounds));fit()}}/>}
-            <button type="button" disabled={!items.length&&!group}
-              onClick={()=>{setRange(null);setGroup(null);setKey(null);setInspecting(true)}}>Event list</button>
-            {longest&&<button type="button" onClick={()=>{if(group?.kind!=='range')setGroup(null);inspect(longest)}}>Longest wait</button>}
+            <button type="button" disabled={!items.length&&!group} aria-label="Event list" title="Event list"
+              onClick={()=>{setRange(null);setGroup(null);setKey(null);setInspecting(true)}}><List size={16} aria-hidden /></button>
+            {longest&&<button type="button" aria-label="Longest wait" title="Longest wait"
+              onClick={()=>{if(group?.kind!=='range')setGroup(null);inspect(longest)}}><Timer size={16} aria-hidden /></button>}
             {!!unplaced.length&&<button type="button" onClick={()=>{setRange(null);setGroup({kind:'untimed'});setKey(null);setInspecting(true)}}>
               No timestamp · {unplaced.length}
             </button>}
@@ -304,12 +306,17 @@ export function SessionStats({ sessionId, open, contextFirst = false, onOpenChan
           {view&&domain&&lanes.length>0&&<div className={styles.zoom} data-detail={inspecting&&!selection}>
             <span aria-live="polite">{selection
               ? <><strong>{duration(selection[1]-selection[0])}</strong> · {intervalLabel(selection[0]-domain[0])} – {intervalLabel(selection[1]-domain[0])}</>
-              : !sameRange(view,domain)?intervalLabel(view[0]-domain[0])+' – '+intervalLabel(view[1]-domain[0]):'Drag to select · Scroll to zoom'}</span>
-            <button type="button" disabled={view[0]===view[1]||view[1]-view[0]<=1} onClick={()=>onView(zoomAt(domain,view,.5,.5))} aria-label="Zoom in">+</button>
-            <button type="button" disabled={sameRange(domain,view)} onClick={()=>onView(zoomAt(domain,view,.5,2))} aria-label="Zoom out">−</button>
-            {selection&&!sameRange(view,selection)&&<button type="button" onClick={()=>onView(selection)}>Zoom to selection</button>}
-            {selection&&<button type="button" onClick={clear}>Clear</button>}
-            {windowRange&&<button type="button" onClick={fit}>{round?'Fit turn':'Fit session'}</button>}
+              : intervalLabel(view[0]-domain[0])+' – '+intervalLabel(view[1]-domain[0])}</span>
+            <ContextHelp label="timeline" help="Bars show duration, diamonds mark timestamps, stripes show unmeasured gaps and numbers group events. Drag to select, scroll to zoom or Shift-scroll to pan. Shift and arrow keys select milliseconds on the ruler." />
+            <button type="button" disabled={view[0]===view[1]||view[1]-view[0]<=1}
+              onClick={()=>onView(zoomAt(domain,view,.5,.5))} aria-label="Zoom in" title="Zoom in"><ZoomIn size={15} aria-hidden /></button>
+            <button type="button" disabled={sameRange(domain,view)}
+              onClick={()=>onView(zoomAt(domain,view,.5,2))} aria-label="Zoom out" title="Zoom out"><ZoomOut size={15} aria-hidden /></button>
+            {selection&&!sameRange(view,selection)&&<button type="button" onClick={()=>onView(selection)}
+              aria-label="Zoom to selection" title="Zoom to selection"><Search size={15} aria-hidden /></button>}
+            {selection&&<button type="button" onClick={clear} aria-label="Clear" title="Clear selection"><X size={15} aria-hidden /></button>}
+            {windowRange&&<button type="button" onClick={fit} aria-label={round?'Fit turn':'Fit session'} title={round?'Fit turn':'Fit session'}>
+              <Maximize2 size={15} aria-hidden /></button>}
             {!inspecting&&(selected||group)&&<button type="button" onClick={()=>setInspecting(true)}>Inspect</button>}
           </div>}
           <div className={styles.workspace} data-inspecting={inspecting}>
@@ -318,9 +325,6 @@ export function SessionStats({ sessionId, open, contextFirst = false, onOpenChan
                 ? <ActivityChart lanes={lanes} current={selected?.key??null} {...{view,domain,selection,onView,onRange,onChoose}}/>
                 : <p role="status" className={styles.notice}>{unplaced.length?'These events have no timestamps. Open the event list to inspect them.'
                   :entries.length?'No events match the current filters.':'Unmeasured. There are no recorded events for this session.'}</p>}
-              {lanes.length>0&&<div className={styles.legend}>
-                <span>▬ Duration</span><span>◆ Timestamp</span><span>▧ Unmeasured</span><span>Number · Grouped events</span>
-              </div>}
             </div>
             <ActivityInspector key={[sessionId,kind,term,round,group?.kind].join('|')} items={items} selected={selected} entries={metadata} selection={selection}
               reports={selected?.row&&reportedTurns.has(selected.row.round)?turnReports:undefined}

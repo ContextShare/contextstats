@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { Check, Timer } from 'lucide-react';
+import { ContextHelp } from '@/components/context-help';
 import { laneInfo } from '@/components/dashboard/activity-labels';
 import type { ActionInsight, StatsSummary } from '@/lib/stats-overview';
 import { sectors, share } from './chart-data';
@@ -103,16 +104,15 @@ export function Actions({ actions }: { actions: ActionInsight[] }) {
     });
   return <section className={panel + ' p-4 sm:p-5'} aria-labelledby="time-by-action">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="time-by-action" className="font-semibold">Time by action</h2>
+      <div className="flex items-center">
+        <h2 id="time-by-action" className="font-semibold">Time by action</h2>
+        <ContextHelp label="Time by action" help="Each slice shows a share of the selected action times. Overlaps count once within each action per session. Different actions can overlap, so the sum can exceed measured time." />
+      </div>
       <button type="button" aria-pressed={waits} onClick={() => setWaits(!waits)}
         className={control + ' aria-pressed:border-sky-500 aria-pressed:bg-sky-50 dark:aria-pressed:bg-sky-950'}>
         <Timer size={15} aria-hidden /> Waits only
       </button>
     </div>
-    <p className={'mt-2 text-xs leading-5 ' + quiet}>
-      Slices divide the sum of {waits ? 'wait' : 'action'} times. Overlaps count once within each action per session.
-      Different actions can overlap, so their sum can exceed measured time.
-    </p>
     {rows.length ? <Pie key={String(waits)} name="Time by action" rows={rows} format={duration} />
       : <p role="status" className={'my-10 text-center text-sm ' + quiet}>
         {waits ? 'No waiting actions recorded.' : 'No actions recorded.'}
@@ -128,14 +128,10 @@ export function Tokens({ summary: { usage, partial, coverage: measured }, total 
       description: 'Reasoning output · ' + count(usage.reasoning) + ' · ' + coverage(measured.reasoning, total) + '.' },
   ];
   return <section className={panel + ' p-4 sm:p-5'} aria-labelledby="token-use">
-    <div className="flex min-h-10 items-center justify-between gap-2">
+    <div className="flex min-h-10 items-center">
       <h2 id="token-use" className="font-semibold">Token use</h2>
-      <span className={'text-xs ' + quiet}>Tokens</span>
+      <ContextHelp label="Token use" help="Slices use reported input and output. Select one to inspect cached input or reasoning output. Both subsets are already included in the counts." />
     </div>
-    <p className={'mt-2 text-xs leading-5 ' + quiet}>
-      Shares use reported input and output. Choose a slice to inspect cached input or reasoning output.
-      These subsets are never added to the total again.
-    </p>
     <Pie name="Token use" rows={rows} format={count} />
     <PartialTokenCoverage partial={partial} />
   </section>;

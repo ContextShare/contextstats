@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Clock3, Coins, Hourglass, MessagesSquare } from 'lucide-react';
+import { ContextHelp } from '@/components/context-help';
 import type { StatsOverview } from '@/lib/stats-overview';
-import { count, coverage, duration, panel, quiet } from './display';
+import { count, coverage, detailHints, duration, metricHints, panel, quiet } from './display';
 import { share } from './chart-data';
 import { Actions, Tokens } from './distribution';
 import { Efficiency } from './efficiency';
@@ -12,21 +13,22 @@ function Totals({ total, summary }: Pick<StatsOverview, 'summary' | 'total'>) {
   const { timed_ms, wait_ms, usage, coverage: measured, paired } = summary;
   const waiting = share(paired.wait_ms, paired.timed_ms);
   const figures = [
-    { label: 'Sessions', icon: MessagesSquare, value: total, caption: null },
-    { label: 'Measured time', icon: Clock3, value: timed_ms, time:true, caption: coverage(measured.timed, total) },
-    { label: 'Time waiting', icon: Hourglass, value: wait_ms, time:true, caption: coverage(measured.waiting, total) },
-    { label: 'Recorded tokens', icon: Coins, value: usage.total, caption: coverage(measured.total, total) +
+    { label: 'Sessions', help: metricHints.title, icon: MessagesSquare, value: total, caption: null },
+    { label: 'Measured time', help: metricHints.timed, icon: Clock3, value: timed_ms, time:true, caption: coverage(measured.timed, total) },
+    { label: 'Time waiting', help: metricHints.waiting, icon: Hourglass, value: wait_ms, time:true, caption: coverage(measured.waiting, total) },
+    { label: 'Recorded tokens', help: metricHints.tokens, icon: Coins, value: usage.total, caption: coverage(measured.total, total) +
       (usage.total !== null && summary.partial.missing_total ? ' · Partial' : '') },
   ].filter(item => item.value !== null);
   if (figures.length === 1) return null;
   return <section aria-label="Session totals" className={panel + ' overflow-hidden'}>
     <dl className={'grid grid-cols-2 ' + (figures.length === 4 ? 'lg:grid-cols-4' : figures.length === 3 ? 'lg:grid-cols-3' : '')}>
-      {figures.map(({ label, icon: Icon, value, time, caption }, i) =>
+      {figures.map(({ label, help, icon: Icon, value, time, caption }, i) =>
         <div key={label} className={'min-w-0 border-slate-200 p-3 sm:p-5 dark:border-slate-800 ' +
           (i >= 2 ? 'border-t lg:border-t-0 ' : '') + (i % 2 ? 'border-l' : i ? 'lg:border-l ' : '') +
           (figures.length === 3 && i === 2 ? 'col-span-2 lg:col-span-1' : '')}>
           <dt className={'flex items-center gap-1.5 text-xs font-medium sm:text-sm ' + quiet}>
-            <Icon size={15} aria-hidden className="hidden shrink-0 text-sky-600 dark:text-sky-300 min-[360px]:block" />{label}
+            <Icon size={15} aria-hidden className="hidden shrink-0 text-sky-600 dark:text-sky-300 min-[420px]:block" />
+            <span>{label}</span><ContextHelp label={label} help={help} />
           </dt>
           <dd className="mt-2 tabular-nums">
             <span className="block text-base font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">{time ? duration(value) : count(value)}</span>
@@ -34,10 +36,9 @@ function Totals({ total, summary }: Pick<StatsOverview, 'summary' | 'total'>) {
           </dd>
         </div>)}
     </dl>
-    {timed_ms !== null && <p className={'border-t border-slate-200 px-3 py-2 text-xs leading-5 dark:border-slate-800 sm:px-5 ' + quiet}>
-      Measured time includes waits and counts overlapping actions once per session.
-      {waiting && <> Waiting accounted for <strong>{waiting}</strong> of measured time
-        across {count(paired.count)} {paired.count === 1 ? 'session' : 'sessions'} with both measurements.</>}
+    {waiting && <p className={'border-t border-slate-200 px-3 py-2 text-xs leading-5 dark:border-slate-800 sm:px-5 ' + quiet}>
+      Waiting share <strong>{waiting}</strong> · {count(paired.count)} {paired.count === 1 ? 'session' : 'sessions'}
+      <ContextHelp label="Waiting share" help={detailHints.waitShare} />
     </p>}
   </section>;
 }

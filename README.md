@@ -8,19 +8,33 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. Core 0.4.58 or newer in the 0.4
-series supports this integration.
+The plain build excludes these modules. The shared contextual help and
+resizable tables require core 0.4.69 or newer in the 0.4 series.
 
 The original implementation and history through
 [core 0.4.51](https://github.com/ContextShare/contextshare/tree/2b4b28f)
 remain available for comparison. Make feature changes in this repository.
-Run `npm test` for the library. The core integration suite runs the host
-tests from the packaged sources against a disposable database.
+Jenkins checks the library after a push. The core integration suite runs
+the packaged host tests against a disposable database.
 
 ## Library entry point
 
-Version 0.6.3 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.4 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
+
+## Session analytics
+
+Hover, focus or tap an information icon to see the definition of a measurement.
+Escape, a second tap or a click outside dismisses it. The session activity
+labels and timeline lane names also explain their measurements. The timeline
+help beside the zoom controls explains the marks and keyboard controls.
+
+On desktop, drag a column separator in **Compare sessions** or focus the
+separator and use the left and right arrow keys. Double-click it or press
+Home to reset that column. This uses the same controls as Projects. The
+browser retains widths by column so changing the sort or page keeps them.
+On narrow screens the measurements appear beside their labels in each row.
+The timeline icon opens a recording and the chevron expands details.
 
 ## Context retrieval
 
@@ -233,8 +247,7 @@ profile statistics.
 
 ## Offline checks
 
-With Node.js 22, run `node --test` from this directory. No installation,
-account or network connection is needed.
+Jenkins runs the offline tests on Node.js 22 after a push.
 
 The design follows the pinned [Stats proposal](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/docs/components/stats.md),
 [task fields](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/src/lib/task-types.ts)

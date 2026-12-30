@@ -1,10 +1,11 @@
 'use client';
 
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowDown, ArrowRight, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SiteNav } from '@/components/site-nav';
+import { ContextHelp } from '@/components/context-help';
 import { link, panel, quiet } from '@/components/stats/display';
 import { Overview } from '@/components/stats/overview';
 import { TaskForest } from '@/components/stats/forest';
@@ -131,8 +132,8 @@ export default function StatsPage() {
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Stats</h1>
         <div className="flex flex-wrap gap-x-4">
           {visible && settings?.editable && enabled && <>
-            <a className={link} href="#session-analytics">Session analytics ↓</a>
-            <a className={link} href="#compare-sessions">Compare sessions ↓</a>
+            <a className={link} href="#session-analytics">Session analytics <ArrowDown size={14} aria-hidden /></a>
+            <a className={link} href="#compare-sessions">Compare sessions <ArrowDown size={14} aria-hidden /></a>
           </>}
           <Link className={link} href="/dashboard" prefetch={false}>View all sessions <ArrowRight size={16} aria-hidden /></Link>
         </div>
@@ -145,12 +146,11 @@ export default function StatsPage() {
         : !available ? <p role="status">Stats is unavailable on this server.</p>
         : !enabled ? <Disabled /> : <ContextUsageWindow.Provider value={{ days, refresh }}>
           <TaskForest />
-          <h2 id="session-analytics" className="scroll-mt-20 pt-1 text-xl font-semibold">Session analytics</h2>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className={`max-w-xl text-sm leading-6 ${quiet}`}>
-              Personal sessions active in the last {days} days, excluding archived sessions.
-              Totals cover each session’s full recorded activity across all pages.
-            </p>
+            <div className="flex items-center">
+              <h2 id="session-analytics" className="scroll-mt-20 text-xl font-semibold">Session analytics</h2>
+              <ContextHelp label="Session analytics" help="Personal, unarchived sessions active during the selected days. Totals include full sessions across all pages. Remote context uses request dates." />
+            </div>
             <div className="flex w-full items-center justify-between gap-2 sm:w-auto">
               <div role="group" aria-label="Session activity window"
                 className="flex min-w-0 flex-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">

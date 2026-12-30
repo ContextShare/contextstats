@@ -40,7 +40,7 @@
 .summary p {margin:5px 0}
 .metrics {display:flex;gap:4px 14px;flex-wrap:wrap}
 .metrics strong {color:var(--accent)}
-.metrics span {white-space:nowrap}
+.metrics > span {white-space:nowrap}
 .notice {color:var(--muted)}
 .filters,.zoom {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px}
 .filters select,.turnNumber,.search,.filters button,.zoom button,.inspector button {
@@ -60,9 +60,10 @@
 .search input {background:transparent;outline:none;border:none;min-width:0;width:100%;padding:0}
 .search svg {color:var(--muted);flex-shrink:0}
 .zoom {padding-top:0;color:var(--muted)}
-.zoom span {flex:1 1 auto;font-size:11px}
+.zoom>span[aria-live] {flex:1 1 auto;font-size:11px}
 .zoom strong {color:var(--red);font-size:13px}
 .zoom button {min-width:32px;line-height:1}
+.filters button,.zoom button {display:inline-flex;align-items:center;justify-content:center}
 .workspace {display:grid;grid-template-columns:minmax(0,1fr) clamp(240px,24%,310px);align-items:start;border-top:1px solid var(--edge)}
 .plot {padding:0 12px 8px 10px;min-width:0}
 .chart {--name:123px;--total:67px;position:relative;isolation:isolate;user-select:none;touch-action:pan-y}
@@ -76,6 +77,8 @@
 .lane:has([aria-pressed=true]) {background:color-mix(in srgb,var(--lane) 9%,var(--paper))}
 .label,.sum {display:flex;align-items:center;line-height:1.22;font-size:12px}
 .label {font-weight:500;padding:3px 5px 3px 0;gap:6px}
+.label>span {min-width:0;flex-shrink:1}
+.label button {min-width:0;overflow-wrap:anywhere}
 .label i {flex:0 0 7px;height:7px;border-radius:2px;background:var(--lane)}
 .sum {text-align:right;justify-content:flex-end;font-size:11px;padding-left:4px;font-weight:550;overflow-wrap:anywhere}
 .track {position:relative;align-self:center;cursor:crosshair}
@@ -111,7 +114,6 @@
 .brush:before,.brush:after {content:"";position:absolute;top:0;width:6px;height:8px;border-radius:2px;background:var(--red)}
 .brush:before {left:-3px}
 .brush:after {right:-3px}
-.legend {display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;border-top:1px solid var(--edge);color:var(--muted);font-size:11px;padding:8px 0}
 .inspector {
   background:var(--wash);border-left:1px solid var(--edge);padding:10px 12px;min-width:0;
   position:sticky;top:0;max-height:var(--body-height,22rem);overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;
@@ -163,7 +165,6 @@
   .chart {--name:83px;--total:48px}
   .label {gap:4px;padding-right:4px;overflow-wrap:anywhere}
   .label i {flex-basis:5px;height:6px}
-  .legend {gap:4px 10px}
   .plot {padding:0 7px}
   .filters,.zoom {padding-inline:7px;gap:5px}
   .filters select {max-width:42%;padding-inline:4px}

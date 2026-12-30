@@ -1,4 +1,5 @@
 import type { PartialUsage } from '@/lib/stats-overview';
+import { ContextHelp } from '@/components/context-help';
 import { count } from './display';
 
 const descriptions: Record<keyof PartialUsage, string> = {
@@ -15,8 +16,9 @@ export function PartialTokenCoverage({ partial }: { partial: PartialUsage }) {
   if (!gaps.length) return null;
   return <div role="note" aria-label="Partial token coverage"
     className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950 dark:bg-amber-950/50 dark:text-amber-100">
-    <p className="font-semibold">Partial token coverage</p>
-    <p>Each count uses only the events that reported it. One event can have several gaps.</p>
+    <p className="font-semibold">Partial token coverage
+      <ContextHelp label="Partial token coverage" help="Each count uses only the events that reported it. One event can have several gaps." />
+    </p>
     <ul className="list-disc pl-4 tabular-nums">
       {gaps.map(key => <li key={key}>{count(partial[key])} {partial[key] === 1 ? 'event' : 'events'} {descriptions[key]}</li>)}
     </ul>
