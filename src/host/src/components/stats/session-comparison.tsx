@@ -1,11 +1,12 @@
 import Link from 'next/link';
-import { ArrowDown, ArrowUp, ChartNoAxesGantt, ChevronDown } from 'lucide-react';
+import { ChartNoAxesGantt, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionInsight, StatsOverview, StatsPage, StatsSort } from '@/lib/stats-overview';
 import { share } from './chart-data';
 import { contextSize, control, count, detailHints, duration, field, metricHints, panel, quiet } from './display';
 import { ContextHelp } from '@/components/context-help';
 import { Table } from '@cdk/table';
+import { sortControls } from '@cdk/sort';
 import { Pager } from '@cdk/pager';
 import { PartialTokenCoverage } from './partial-usage';
 import { ContextUsagePanel } from './context-usage';
@@ -18,7 +19,6 @@ const labels = {
   title: 'Session', recent: 'Last active', input: 'Input tokens', context: 'Remote context', tokens: 'Total tokens',
   timed: 'Measured time', waiting: 'Waiting', tools: 'Tool calls', failures: 'Failures', retries: 'Retries',
 } satisfies Record<StatsSort, string>;
-const sorts = Object.keys(labels) as StatsSort[];
 type Metric = Exclude<StatsSort,'title' | 'recent'>;
 const widths = {title: 220, recent: 124, input: 136, context: 156, tokens: 136, timed: 144, waiting: 114, tools: 118, failures: 114, retries: 104};
 
@@ -141,9 +141,16 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const { sessions, page, limit, sort, order, measured } = data;
   const total = data.compared ?? data.total;
   const byContext = sort==='input' || sort==='context';
+  const sorting = sortControls<StatsSort>({
+    labels, value: sort, order, ascending: ['title'], busy: pending,
+    headerClassName: 'min-h-10 max-w-[calc(100%-1.5rem)] font-medium',
+    change: (column, direction) => request({
+      sort: column, order: direction, measured: column === sort ? measured : column === 'context',
+    }),
+  });
   // Keep the comparison about context costs. Only promote secondary
   // counters for an explicit sort or failures that need attention.
-  const visible = sorts.filter((id): id is Metric => {
+  const visible = sorting.keys.filter((id): id is Metric => {
     if (id==='title' || id==='recent') return false;
     if (id===sort || id==='input' || id==='context' || id==='tokens')
       return sessions.some(session => metrics(session)[id] !== null);
@@ -157,7 +164,6 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const jump = useRef(false);
   const pages = Math.ceil(total / limit);
   const start = (page - 1) * limit;
-  const SortIcon = order === 'asc' ? ArrowUp : ArrowDown;
   useEffect(() => {
     // The initial URL can arrive before the private report has loaded.
     if (location.hash==='#compare-sessions' && window.scrollY === 0)
@@ -175,10 +181,6 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
     jump.current = next.page !== undefined;
     change({ limit, sort, order, measured, page: 1, ...next });
   }
-  function by(column: StatsSort) {
-    const direction = column === sort ? (order === 'asc' ? 'desc' : 'asc') : column === 'title' ? 'asc' : 'desc';
-    request({ sort: column, order: direction, measured: column === sort ? measured : column === 'context' });
-  }
   return <section className={panel} aria-labelledby="compare-sessions">
     <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
       <div>
@@ -190,17 +192,10 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-1">
-          <select aria-label="Sort sessions" value={sort} onChange={event => by(event.target.value as StatsSort)}
-            aria-disabled={pending} className={field}>
-            {sorts.map(column => <option key={column} value={column}>{labels[column]}</option>)}
-          </select>
+          {sorting.select('Sort sessions', field)}
           <ContextHelp label="session sorting" help={metricHints[sort]} />
         </div>
-        <button type="button" className={control} aria-disabled={pending} onClick={() => by(sort)}
-          title={order === 'asc' ? 'Sort descending' : 'Sort ascending'}
-          aria-label={order === 'asc' ? 'Sort descending' : 'Sort ascending'}>
-          <SortIcon size={16} aria-hidden />
-        </button>
+        {sorting.direction(control)}
         {byContext && <div className="inline-flex items-center">
           <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}>
             <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
@@ -224,18 +219,9 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
       caption={<>Sorted by {labels[sort].toLowerCase()}, {order === 'asc' ? 'ascending' : 'descending'}.</>}
       columns={[
         ...columns.map((column, i) => ({
-          key: column, label: labels[column], initial: widths[column], min: i === 0 ? 152 : 102,
-          sort: column !== sort ? undefined : order === 'asc' ? 'ascending' as const : 'descending' as const,
+          key: column, initial: widths[column], min: i === 0 ? 152 : 102,
           className: 'pr-3 ' + (i === 0 ? 'pl-5' : 'pl-1 ' + (i > 1 ? 'text-right' : '')),
-          header: <>
-            <button type="button" aria-disabled={pending} aria-label={'Sort by ' + labels[column].toLowerCase()}
-              onClick={() => by(column)}
-              className="inline-flex min-h-10 max-w-[calc(100%-1.5rem)] items-center gap-0.5 align-middle font-medium hover:underline">
-              <span className="[overflow-wrap:anywhere]">{labels[column]}</span>
-              {sort === column && <SortIcon size={12} className="shrink-0" aria-hidden />}
-            </button>
-            <ContextHelp label={labels[column]} help={metricHints[column]} />
-          </>,
+          ...sorting.column(column, labels[column], <ContextHelp label={labels[column]} help={metricHints[column]} />),
         })),
         { key: 'actions', label: 'Session actions', initial: 112, min: 104, header: <span className="sr-only">Session actions</span> },
       ]}>
