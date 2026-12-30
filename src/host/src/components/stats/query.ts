@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import { browserSession } from '@/lib/client-auth';
+import { refreshComponentSettings } from '@/lib/use-component-settings';
 import type { EfficiencyMetrics, StatsOverview, StatsPage } from '@/lib/stats-overview';
 import { validUsageId } from '@/lib/session-stats/context-usage-contract';
 import { laneInfo } from '@/components/dashboard/activity-labels';
@@ -5,6 +8,62 @@ import { utcDays } from './chart-data';
 
 // The browser opens on input usage. Unspecified API sorts still mean recent.
 export const firstPage: StatsPage = { page: 1, limit: 10, sort: 'input', order: 'desc' };
+
+type ReadResult<T> = {data: T; current: () => boolean} | 'expired' | 'forbidden' | 'disabled' | 'missing' | 'failed';
+type ReadOptions = { refresh?: number; timeoutMs?: number; router?: {replace: (url: string) => void} };
+
+export async function readStats<T>(path: string, signal: AbortSignal, check: (data: T) => void): Promise<ReadResult<T> | undefined> {
+  if (signal.aborted) return;
+  const reader = browserSession();
+  if (!reader?.personal) return 'forbidden';
+  const {current} = reader;
+  try {
+    // Personal GETs use the session cookie. Never sample a new bearer token after checking the reader.
+    const response = await fetch(path, {signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store'});
+    if (signal.aborted) return;
+    if (!current()) return 'forbidden';
+    if (response.status === 401) return 'expired';
+    if (response.status === 403) return 'forbidden';
+    if (response.status === 404) return 'missing';
+    if (!response.ok) return 'failed';
+    const data = await response.json();
+    if (signal.aborted) return;
+    if (!current()) return 'forbidden';
+    if (data?.disabled) return 'disabled';
+    check(data);
+    return {data, current};
+  } catch {
+    if (!signal.aborted) return current() ? 'failed' : 'forbidden';
+  }
+}
+
+// Callers key the panel by scope. Keep its table, graph and dialog mounted
+// across page changes and refreshes only while the original reader is current.
+export function useStatsRead<T>(path: string, check: (data: T) => void,
+  {refresh = 0, timeoutMs = 30_000, router}: ReadOptions = {}) {
+  const [last, setLast] = useState<{path: string; refresh: number; result: ReadResult<T>}>();
+  useEffect(() => {
+    if (router && document.hidden) return;
+    const controller = new AbortController();
+    function finish(result?: ReadResult<T>) {
+      if (!result || controller.signal.aborted || (router && document.hidden)) return;
+      setLast({path, refresh, result});
+      if (result === 'expired' || result === 'forbidden' || result === 'disabled') refreshComponentSettings();
+      if (result === 'expired') router?.replace('/login?next=/stats');
+    }
+    const timer = window.setTimeout(() => {
+      finish('failed');
+      controller.abort();
+    }, timeoutMs);
+    void readStats(path, controller.signal, check).then(finish).finally(() => window.clearTimeout(timer));
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [path, check, refresh, timeoutMs, router]);
+  const pending = last?.path !== path || last?.refresh !== refresh;
+  const result = last?.result;
+  const data = typeof result === 'object' && result.current() ? result.data : undefined;
+  const error = pending || data ? undefined : typeof result === 'string' ? result : 'forbidden';
+  return {data, error, pending};
+}
 
 // The recording always spans the whole session. Only its context report
 // inherits the overview window. Keep old 30-day bookmarks unchanged.

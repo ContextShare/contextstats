@@ -3,20 +3,19 @@
 import { ArrowDown, ArrowRight, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { SiteNav } from '@/components/site-nav';
 import { ContextHelp } from '@/components/context-help';
 import { link, panel, quiet } from '@/components/stats/display';
 import { Overview } from '@/components/stats/overview';
 import { TaskForest } from '@/components/stats/forest';
 import { ContextUsagePanel, ContextUsageWindow } from '@/components/stats/context-usage';
-import { checkOverview, firstPage, overviewPath } from '@/components/stats/query';
-import { uiAuthHeaders } from '@/lib/client-auth';
+import { checkOverview, firstPage, overviewPath, useStatsRead } from '@/components/stats/query';
+import { useComponentPage } from '@/components/component-page';
 import type { StatsOverview, StatsPage as PageQuery } from '@/lib/stats-overview';
-import { refreshComponentSettings, useComponentEnabled, useComponentSettingsState } from '@/lib/use-component-settings';
+import { refreshComponentSettings, useComponentEnabled } from '@/lib/use-component-settings';
 
 type Days = StatsOverview['days'];
-type Result = StatsOverview | 'disabled' | 'forbidden' | 'failed' | null;
 
 function Disabled() {
   return <div role="status" className={`${panel} p-5 text-sm`}>
@@ -29,101 +28,27 @@ function Disabled() {
 // recompute durations that include overlapping decision waits.
 function Report({ days, query, setQuery }: {days: Days; query: PageQuery; setQuery: (value:PageQuery) => void}) {
   const router = useRouter();
-  const [result, setResult] = useState<Result>(null);
-  const [pending, setPending] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    const auth = uiAuthHeaders();
-    let active = true;
-    function current() {
-      if (!active || document.hidden) return false;
-      const next = uiAuthHeaders();
-      if (!next.Authorization && auth['X-PCP-CSRF'] === next['X-PCP-CSRF']) return true;
-      refreshComponentSettings();
-      return false;
-    }
-    async function load() {
-      if (!auth['X-PCP-CSRF'] || !current()) return;
-      const response = await fetch(overviewPath(days, query), {
-        signal: controller.signal, headers: auth, redirect: 'error', cache: 'no-store',
-      });
-      if (!current()) return;
-      if (response.status === 401) {
-        setResult('forbidden');
-        refreshComponentSettings();
-        return router.replace('/login?next=/stats');
-      }
-      if (response.status === 403) return setResult('forbidden');
-      if (!response.ok) throw new Error();
-      const data: StatsOverview & { disabled?: boolean } = await response.json();
-      if (!current()) return;
-      if (data.disabled === true) {
-        setResult('disabled');
-        refreshComponentSettings();
-        return;
-      }
-      checkOverview(data, days, query);
-      setResult(data);
-      setPending(false);
-    }
-    const timer = window.setTimeout(() => controller.abort(), 30000);
-    void load().catch(() => { if (current()) setResult('failed'); })
-      .finally(() => window.clearTimeout(timer));
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [days, query, router]);
-
-  if (!result) return <p role="status" className={`${panel} p-6 text-sm ${quiet}`}>Loading stats…</p>;
-  if (result === 'disabled') return <Disabled />;
-  if (result === 'forbidden') return <p role="alert">Your account does not have access to personal Stats.</p>;
-  if (result === 'failed') return <p role="alert" className={`${panel} p-5 text-sm`}>
+  const check = useCallback((data: StatsOverview) => checkOverview(data, days, query), [days, query]);
+  const {data, error, pending} = useStatsRead(overviewPath(days, query), check, {router});
+  if (error === 'disabled') return <Disabled />;
+  if (error === 'forbidden' || error === 'expired') return <p role="alert">Your account does not have access to personal Stats.</p>;
+  if (error) return <p role="alert" className={`${panel} p-5 text-sm`}>
     Unable to load Stats. The session overview request failed. Refresh stats to try again.
   </p>;
-  return <Overview data={result} pending={pending} change={next => {
-    setPending(true);
-    setQuery(next);
-  }} />;
+  if (!data) return <p role="status" className={`${panel} p-6 text-sm ${quiet}`}>Loading stats…</p>;
+  return <Overview data={data} pending={pending} change={setQuery} />;
 }
 
 export default function StatsPage() {
-  const router = useRouter();
-  const [visible, setVisible] = useState(false);
+  const { settings, failed, visible } = useComponentPage('/login?next=/stats');
   const [days, setDays] = useState<Days>(30);
   // Keep just these nonprivate controls across a tab switch or refresh.
   // The report and its private data still unmount when the page is hidden.
   const [query,setQuery] = useState(firstPage);
   const [refresh, setRefresh] = useState(0);
-  const { settings, failed } = useComponentSettingsState();
   const enabled = useComponentEnabled('contextstats');
   const approvalsEnabled = useComponentEnabled('contextapproval');
   const available = settings?.components.find(item => item.id === 'contextstats')?.available;
-
-  useEffect(() => {
-    function show() {
-      const auth = uiAuthHeaders();
-      if (!auth.Authorization && !auth['X-PCP-CSRF']) {
-        setVisible(false);
-        router.replace('/login?next=/stats');
-        return;
-      }
-      setVisible(!document.hidden);
-    }
-    function hide() { setVisible(false); }
-    document.addEventListener('visibilitychange', show);
-    window.addEventListener('pagehide', hide);
-    window.addEventListener('pageshow', show);
-    window.addEventListener('storage', show);
-    show();
-    return () => {
-      document.removeEventListener('visibilitychange', show);
-      window.removeEventListener('pagehide', hide);
-      window.removeEventListener('pageshow', show);
-      window.removeEventListener('storage', show);
-    };
-  }, [router, settings]);
 
   return <>
     <SiteNav />

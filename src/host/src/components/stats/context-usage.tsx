@@ -1,19 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Pager } from '@cdk/pager';
 import { ContextHelp } from '@/components/context-help';
-import { uiAuthHeaders } from '@/lib/client-auth';
 import {
   contextKinds, contextLevels, contextThresholds as limits, warningPageSize, contextPageSize,
   type BootstrapUsage, type ContextUsage, type ContextWarning, type ContextWarningRow, type ContextRetrieval,
 } from '@/lib/session-stats/context-usage-contract';
-import { refreshComponentSettings } from '@/lib/use-component-settings';
 import { share } from './chart-data';
 import { contextSize, control, count, link, panel, quiet } from './display';
-import { timelinePath } from './query';
+import { timelinePath, useStatsRead } from './query';
 
 // Keep the forest selection intact when the owner changes the reporting window.
 type ReportWindow = { days: number; refresh: number; taskId?: string | null };
@@ -84,16 +82,22 @@ function Evidence({ row }: { row: ContextWarningRow }) {
 }
 
 type Pages = {value: ContextUsage; single: boolean; taskId?: string; pending: boolean; change: (page: number) => void};
-function FlaggedSessions({ value, single, taskId, pending, change }: Pages) {
+
+function usePageHeading(page?: number) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const { warning_page: data, warning_sessions: total } = value;
-  const previous = useRef(data?.page);
+  const previous = useRef(page);
   useEffect(() => {
-    if (previous.current === data?.page) return;
-    previous.current = data?.page;
+    if (previous.current === page) return;
+    previous.current = page;
     heading.current?.focus({preventScroll:true});
     heading.current?.scrollIntoView({block:'nearest'});
-  }, [data?.page]);
+  }, [page]);
+  return heading;
+}
+
+function FlaggedSessions({ value, single, taskId, pending, change }: Pages) {
+  const { warning_page: data, warning_sessions: total } = value;
+  const heading = usePageHeading(data?.page);
   if (!data?.items.length) return null;
   if (single) return <div className="py-1"><Evidence row={data.items[0]} /></div>;
   const start = (data.page - 1) * warningPageSize;
@@ -188,14 +192,7 @@ function Retrievals({value, single, taskId, pending, change}: Pages) {
   const history = value.retrieval_page;
   const sessions = value.session_page;
   const data = history ?? sessions;
-  const heading = useRef<HTMLHeadingElement>(null);
-  const previous = useRef(data?.page);
-  useEffect(() => {
-    if (previous.current === data?.page) return;
-    previous.current = data?.page;
-    heading.current?.focus({preventScroll:true});
-    heading.current?.scrollIntoView({block:'nearest'});
-  },[data?.page]);
+  const heading = usePageHeading(data?.page);
   if (!data?.items.length) return null;
   const start = (data.page-1) * contextPageSize;
   const total = single ? value.requests : value.home_sessions;
@@ -314,79 +311,57 @@ function UsageReport({ sessionId, taskId, path, days, showUnavailable }: {
   sessionId?: string; taskId?: string; path: string; days: number; showUnavailable?: boolean;
 }) {
   const scope = sessionId ? 'Session' : taskId ? 'Task' : '';
-  const [value, setValue] = useState<ContextUsage | 'error' | 'off' | 'unavailable' | null>(null);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState(1);
   const [primaryPage,setPrimaryPage] = useState(1);
   const pageKey = sessionId ? 'retrieval_page' : 'session_page';
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 15000);
-    let current = true;
-    const auth = uiAuthHeaders();
-    async function read() {
-      if (!auth['X-PCP-CSRF'] || auth.Authorization) return setValue('off');
-      const url = path+'&warning_page='+page+'&'+pageKey+'='+primaryPage;
-      const response = await fetch(url, { headers: auth, cache: 'no-store', redirect: 'error', signal: controller.signal });
-      if (!current) return;
-      if (response.status === 401 || response.status === 403) {
-        refreshComponentSettings();
-        return setValue('off');
-      }
-      // The timeline can include linked or locked sessions outside the
-      // owner's personal context scope. Never prompt a retry for these.
-      if (response.status === 404 && scope) return setValue(sessionId && taskId ? 'unavailable' : 'off');
-      if (!response.ok) throw Error();
-      const data = await response.json();
-      if (!current) return;
-      const next = uiAuthHeaders();
-      if (data?.disabled || next.Authorization || next['X-PCP-CSRF'] !== auth['X-PCP-CSRF']) {
-        refreshComponentSettings();
-        return setValue('off');
-      }
-      if (data?.days !== days || !['warning', 'measured', 'unmeasured'].includes(data.status) ||
-          !Array.isArray(data.reasons) || !Array.isArray(data.by_level) || !Array.isArray(data.by_kind)) throw Error();
-      if (data.warning_page?.page !== page || !Array.isArray(data.warning_page.items) ||
-          data.warning_page.items.length > warningPageSize) throw Error();
-      if (data[pageKey]?.page !== primaryPage || !Array.isArray(data[pageKey].items) ||
-          data[pageKey].items.length > contextPageSize || !data.retrieval) throw Error();
-      // Recompute if a session was archived, locked or removed between pages.
-      if ((page>1 && !data.warning_page.items.length) || (primaryPage>1 && !data[pageKey].items.length)) {
-        setValue(null);
-        setPage(1);
-        setPrimaryPage(1);
-        return;
-      }
-      setValue(data);
-    }
-    void read().catch(() => { if (current) setValue('error'); })
-      .finally(() => window.clearTimeout(timer));
-    return () => { current = false; controller.abort(); window.clearTimeout(timer); };
-  }, [path, days, retry, scope, page, sessionId, taskId, pageKey, primaryPage]);
+  const check = useCallback((data: ContextUsage) => {
+    const warnings = data?.warning_page;
+    const primary = data?.[pageKey];
+    if (data?.days !== days || !['warning', 'measured', 'unmeasured'].includes(data.status) ||
+        !Array.isArray(data.reasons) || !Array.isArray(data.by_level) || !Array.isArray(data.by_kind) ||
+        warnings?.page !== page || !Array.isArray(warnings.items) || warnings.items.length > warningPageSize ||
+        primary?.page !== primaryPage || !Array.isArray(primary.items) || primary.items.length > contextPageSize ||
+        !data.retrieval) throw Error('Invalid context usage page');
+  }, [days, page, pageKey, primaryPage]);
+  const url = path+'&warning_page='+page+'&'+pageKey+'='+primaryPage;
+  const {data: value, error, pending} = useStatsRead(url, check, {refresh: retry, timeoutMs: 15_000});
 
-  if (value === 'off') return showUnavailable ? <p role="status" className="py-2 text-xs">
-    Context retrieval is unavailable for this recording.
-  </p> : null;
-  if (value === 'unavailable') return <p role="status" className="py-2 text-xs">
+  // Recompute if a session was archived, locked or removed between pages.
+  useEffect(() => {
+    if (!value || pending) return;
+    if ((page > 1 && !value.warning_page?.items.length) || (primaryPage > 1 && !value[pageKey]?.items.length)) {
+      setPage(1);
+      setPrimaryPage(1);
+    }
+  }, [value, pending, page, pageKey, primaryPage]);
+
+  // Linked and locked sessions outside the owner's scope cannot be retried.
+  if (error === 'missing' && sessionId && taskId) return <p role="status" className="py-2 text-xs">
     Context for this task and session is unavailable.{' '}
-    {sessionId && <AllTaskContext sessionId={sessionId} days={days} />}
+    <AllTaskContext sessionId={sessionId} days={days} />
   </p>;
+  if (error === 'expired' || error === 'forbidden' || error === 'disabled' || (error === 'missing' && scope)) {
+    return showUnavailable ? <p role="status" className="py-2 text-xs">
+      Context retrieval is unavailable for this recording.
+    </p> : null;
+  }
   const name = scope ? scope + ' context usage' : 'Context usage overview';
-  return <section aria-label={name} aria-busy={!value}
+  return <section aria-label={name} aria-busy={pending}
     className={`${scope ? 'mt-3 border-t border-slate-200 pt-2 dark:border-slate-700' : panel + ' p-4'} min-w-0 space-y-1 text-xs leading-5 tabular-nums [overflow-wrap:anywhere]`}>
     <div className="flex flex-wrap items-center gap-x-2">
       <strong className="text-sm">{sessionId ? 'Context retrieval' : 'Remote context'}</strong>
       <ContextHelp label="Context requests" help="Response sizes use uncompressed JSON bytes. A client receipt confirms delivery. It cannot establish model use." />
       <span className={quiet}>{scope || 'All sessions'} · Last {days} days</span>
     </div>
-    {value && value !== 'error' && sessionId && taskId && <p className={quiet}>
+    {value && sessionId && taskId && <p className={quiet}>
         Only context requests made under <Link className="underline" prefetch={false}
           href={'/tasks/'+encodeURIComponent(taskId)}>{taskId}</Link>.{' '}
         <AllTaskContext sessionId={sessionId} days={days} />
     </p>}
-    {value === 'error'
+    {error
       ? <p role="alert">Context measurements are unavailable. <button type="button" className={link}
-          onClick={() => { setValue(null); setRetry(n => n + 1); }}>Retry</button></p>
+          onClick={() => setRetry(n => n + 1)}>Retry</button></p>
       : value ? <Metrics value={value} single={!!sessionId} taskId={taskId} pending={value.warning_page?.page!==page} change={setPage}
           primary={{value,single:!!sessionId,taskId,pending:value[pageKey]?.page!==primaryPage,change:setPrimaryPage}} />
         : <p className={quiet}>Loading context usage…</p>}
