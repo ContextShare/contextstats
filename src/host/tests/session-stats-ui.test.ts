@@ -12,6 +12,14 @@ const start = Date.UTC(2026, 5, 14);
 const message = { id: 'private-anchor', ordinal: 47, role: 'user' };
 
 describe('Session stats display', () => {
+  it('keeps subsecond precision and changes duration units at whole minutes and hours', () => {
+    expect(duration(999)).toBe((999).toLocaleString() + ' ms');
+    expect(duration(1234)).toBe((1.234).toLocaleString() + ' s');
+    expect(duration(60000)).toBe('1m 0s');
+    expect(duration(3599999)).toBe('59m 59s');
+    expect(duration(3600000)).toBe((1).toLocaleString() + 'h 0m');
+  });
+
   it('anchors ChatGPT Web tool calls and partial usage to the original assistant message and provider time', () => {
     const assistant = {id:'chatgpt-anchor',ordinal:2,role:'assistant',providerTimestamp:new Date(start).toISOString(),
       observedAt:new Date(start+86_400_000).toISOString()};
