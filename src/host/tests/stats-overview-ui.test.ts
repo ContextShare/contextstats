@@ -1,6 +1,5 @@
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { expectFragments, renderHtml } from './render-html';
 import type { EfficiencyMetrics, StatsOverview } from '../src/lib/stats-overview';
 import { Overview } from '../src/components/stats/overview';
 import { checkOverview, firstPage, overviewPath, readStats, timelineDays, timelinePath, timelineTask } from '../src/components/stats/query';
@@ -245,10 +244,9 @@ describe('Stats overview projections', () => {
 });
 
 describe('Stats overview markup', () => {
-  beforeAll(() => { vi.stubGlobal('React', React); });
   afterAll(() => { vi.unstubAllGlobals(); });
   const render = (data: StatsOverview) =>
-    renderToStaticMarkup(React.createElement(Overview, { data, pending: false, change: vi.fn() }));
+    renderHtml(Overview, { data, pending: false, change: vi.fn() });
 
   it('separates column resizing, sorting and contextual help on desktop and keeps labels on narrow screens', () => {
     const data = sample();
@@ -266,8 +264,7 @@ describe('Stats overview markup', () => {
     }
     expect(head).not.toContain('Resize Failures column');
     expect(head).toMatch(/aria-label="Sort by input tokens"[^]*?<\/button><span[^>]*><button[^>]*aria-label="About Input tokens"/);
-    expect(rows).toContain('aria-label="View timeline"');
-    expect(rows).toContain('aria-label="Details"');
+    expectFragments(rows, 'aria-label="View timeline"', 'aria-label="Details"');
     expect(rows).not.toContain('role="separator"');
     expect(html).not.toMatch(/How to read metrics|role="tooltip"|Input tokens include cached input|The median is the middle/);
     for (const label of ['session sorting', 'Only measured', 'Recorded tokens', 'Time by action', 'Token use',
@@ -285,24 +282,18 @@ describe('Stats overview markup', () => {
     expect(detailHints.measured).toContain('recorded zeros');
     expect(detailHints.unmeasured).toContain('idle');
     const html = render({...sample(),...firstPage,sort:'context',measured:true,compared:0,sessions:[]});
-    expect(html).toContain('aria-label="About session sorting"');
-    expect(html).toContain('aria-label="About Only measured"');
+    expectFragments(html, 'aria-label="About session sorting"', 'aria-label="About Only measured"');
     expect(html).not.toContain('aria-label="Resize Remote context column"');
   });
 
   it('shows percentiles, sample sizes, sparse warnings and empty rates without offering estimates for incomplete counts', () => {
     const data = sample();
     const html = render(data);
-    expect(html).toContain('Time to first token');
-    expect(html).toContain('400 ms');
-    expect(html).toContain('760 ms at p95');
-    expect(html).toContain('2 of 3 records timed and complete');
-    expect(html).toContain('Sparse');
-    expect(html).toContain('50 ms');
-    expect(html).toContain('Compare similar work');
-    expect(html).toContain('both halves');
-    expect(html).toContain('What-if calculator');
-    expect(html).toContain('Enter all three rates');
+    expectFragments(html,
+      'Time to first token', '400 ms', '760 ms at p95', '2 of 3 records timed and complete',
+      'Sparse', '50 ms', 'Compare similar work', 'both halves',
+      'What-if calculator', 'Enter all three rates',
+    );
     expect(html).not.toContain('Estimate ·');
     data.efficiency.overall.complete = {count: 0, fresh: null, cached: null, output: null};
     const missing = render(data);
@@ -341,31 +332,26 @@ describe('Stats overview markup', () => {
 
   it('keeps an unmeasured ranking out of the table until requested', () => {
     const html=render({...sample(),...firstPage,sort:'context',measured:true,compared:0,sessions:[]});
-    expect(html).toContain('Only measured');
-    expect(html).toContain('No measurements for this window');
+    expectFragments(html, 'Only measured', 'No measurements for this window');
     expect(html).not.toContain('aria-label="Session pages"');
     expect(html).not.toContain('aria-label="Sessions per page"');
   });
 
   it('presents full-window totals, pie controls and links while displaying a later table page', () => {
     const html = render(sample());
-    expect(html).toContain('11–11 of 11 sessions');
-    expect(html).toContain('12 KiB');
-    expect(html).toContain('Sort by remote context');
-    expect(html).toContain('1 of 11 sessions');
-    expect(html).toContain('Commands · 1 s · 50%');
-    expect(html).toContain('Input · 75 · 75%');
+    expectFragments(html,
+      '11–11 of 11 sessions', '12 KiB', 'Sort by remote context',
+      '1 of 11 sessions', 'Commands · 1 s · 50%', 'Input · 75 · 75%',
+    );
     expect(html.match(/data-slice=/g)).toHaveLength(4);
     expect(html).toContain('Cached input · 60');
     expect(html).not.toContain('Partial token coverage');
-    expect(html).toContain('aria-label="Inspect token day"');
-    expect(html).toContain('Sorted by input tokens, descending.');
+    expectFragments(html, 'aria-label="Inspect token day"', 'Sorted by input tokens, descending.');
     expect(html).not.toContain('data-metric="input"');
     const ranked = render({...sample(),sort:'context'});
     expect(ranked).toMatch(/aria-sort="descending"[^>]*><button[^>]*aria-label="Sort by remote context"/);
-    expect(html).toContain('href="/dashboard?session=session%2Fexample&amp;stats=1&amp;stats_days=7"');
-    expect(html).toContain('A &lt;draft&gt;');
-    expect(html).toContain('&lt;New&gt;');
+    expectFragments(html, 'href="/dashboard?session=session%2Fexample&amp;stats=1&amp;stats_days=7"',
+      'A &lt;draft&gt;', '&lt;New&gt;');
     expect(html).not.toContain('private-reference');
   });
 
@@ -377,13 +363,11 @@ describe('Stats overview markup', () => {
     data.sessions[0].usage = data.summary.usage;
     data.sessions[0].partial = data.summary.partial;
     const html = render(data);
-    expect(html).toContain('Input · 10 · 50%');
-    expect(html).toContain('Cached input · 95');
-    expect(html).toContain('Partial token coverage');
-    expect(html).toContain('1 event with cached tokens and no input count');
-    expect(html).toContain('1 event with reasoning tokens and no output count');
-    expect(html).toContain('2 events without a reported or calculable total');
-    expect(html).toContain('1 of 11 sessions · Partial');
+    expectFragments(html,
+      'Input · 10 · 50%', 'Cached input · 95', 'Partial token coverage',
+      '1 event with cached tokens and no input count', '1 event with reasoning tokens and no output count',
+      '2 events without a reported or calculable total', '1 of 11 sessions · Partial',
+    );
     expect(html).toMatch(/data-metric="tokens"[^]*?>20<[^]*?>Partial</);
   });
 
@@ -393,9 +377,7 @@ describe('Stats overview markup', () => {
     data.actions = [];
     data.summary.usage = missing;
     const html = render(data);
-    expect(html).toContain('No dated measurements');
-    expect(html).toContain('No actions recorded.');
-    expect(html).toContain('Unmeasured');
+    expectFragments(html, 'No dated measurements', 'No actions recorded.', 'Unmeasured');
     expect(html).not.toContain('additional tokens');
     expect(html).not.toContain('data-slice=');
     const empty = render({ ...data, page: 1, sessions: [], total: 0 });
@@ -407,8 +389,7 @@ describe('Stats overview markup', () => {
     const data = sample();
     data.summary.usage = {...usage, total: 125};
     const html = render(data);
-    expect(html).toContain('100</strong> tokens plotted');
-    expect(html).toContain('25 additional tokens are in the session totals');
+    expectFragments(html, '100</strong> tokens plotted', '25 additional tokens are in the session totals');
     data.trend.projects = [];
     expect(render(data)).toContain('125 additional tokens are in the session totals');
   });
