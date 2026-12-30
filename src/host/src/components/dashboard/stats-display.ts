@@ -3,6 +3,8 @@ import { validActionDetails } from '@/lib/action-detail-contract.mjs';
 import { coverageMs, type ActivityEvent } from '@/lib/stats/activity.mjs';
 import { laneInfo, waiting } from './activity-labels';
 
+export { duration } from '../stats/display';
+
 export type Entry = { row: TimelineRow; label: string; detail: string; sources?: string[] };
 export type Spotlight = { entry: Entry; fromMessage: boolean };
 export const kinds = { round: 'Turn', message: 'Message', model: 'Model request', tool: 'Tool' };
@@ -76,14 +78,6 @@ export function describeRows(rows: TimelineRow[]): Entry[] {
     const { name, sources } = operationName(row);
     return { row, sources, label: name + ' · ' + number, detail: `${turn} · Operation ${number} · ${name} · ${anchor}` };
   });
-}
-
-export function duration(ms: number | null) {
-  if (ms === null) return 'Unmeasured';
-  if (ms < 1000) return ms + ' ms';
-  if (ms < 60000) return ms / 1000 + ' s';
-  if (ms < 3600000) return Math.floor(ms / 60000) + 'm ' + Math.floor(ms % 60000 / 1000) + 's';
-  return Math.floor(ms / 3600000) + 'h ' + Math.floor(ms % 3600000 / 60000) + 'm';
 }
 
 export function clock(ms: number | null, date = false) {

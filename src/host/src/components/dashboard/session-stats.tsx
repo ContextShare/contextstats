@@ -18,7 +18,6 @@ const action = 'inline-flex min-h-9 min-w-9 items-center justify-center rounded-
 const initialSize = 62;
 const empty: Entry[] = [];
 const none: ActivityEvent[] = [];
-const timed = (ms: number | null) => ms === null ? 'Unmeasured' : duration(ms);
 
 function Summary({timeline:t, activity, turn}: {timeline:Timeline;activity:ReturnType<typeof buildActivity>;turn?:TimelineRow}) {
   const totals=turn??t;
@@ -27,14 +26,14 @@ function Summary({timeline:t, activity, turn}: {timeline:Timeline;activity:Retur
   const partial=counts.total>0 && counts.total<totals.measured;
   return <details className={styles.summary}>
     <summary>
-      <span>Elapsed <strong>{timed(activity.elapsedMs)}</strong></span>
-      <span>Timed <strong>{timed(activity.timedMs)}</strong></span>
+      <span>Elapsed <strong>{duration(activity.elapsedMs)}</strong></span>
+      <span>Timed <strong>{duration(activity.timedMs)}</strong></span>
       <span>Unmeasured <strong>{activity.unmeasuredMs===null?'—':duration(activity.unmeasuredMs)}</strong></span>
       <span>Tokens <strong>{totals.usage.total?.toLocaleString()??'Unmeasured'}</strong>{partial?' (partial)':''}</span>
       <span>{turn?'Turn '+turn.round:t.rounds.toLocaleString()+(t.rounds===1?' turn':' turns')}</span>
       <ChevronDown size={14} aria-hidden />
     </summary>
-    <p>Turn time <strong>{timed(turn?turn.durationMs:t.activeMs)}</strong>
+    <p>Turn time <strong>{duration(turn?turn.durationMs:t.activeMs)}</strong>
       <ContextHelp label="Turn time" help="Turn time includes waits. Elapsed spans recorded events. Timed actions count overlaps once. Unmeasured gaps have no timed action. Totals stay fixed while zooming." />
     </p>
     {(timing.waits!==null||timing.elapsed!==null)&&<p className={styles.metrics}>
