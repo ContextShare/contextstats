@@ -1,11 +1,10 @@
-import { type NextRequest, NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { privateJson as statsReply } from '../private-json';
 import { LifecycleError } from '../session-writer-lock';
 import { authenticateUi, type UiActor } from '../ui-auth';
 import { SESSION_COOKIE, sha256Hex } from '../web-session';
 
-export function statsReply(body: unknown, status = 200) {
-  return NextResponse.json(body, {status, headers: {'Cache-Control': 'private, no-store'}});
-}
+export { statsReply };
 
 export function statsError(code: string, status: number) {
   return statsReply({code, error: `Unable to access session statistics: ${code}`}, status);
