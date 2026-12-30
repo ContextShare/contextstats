@@ -1,11 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { isolatedPostgres, type TestSql } from './isolated-postgres';
+import { postgresSuite, seedSyncPlugin, type TestSql } from './isolated-postgres';
+import { expectJson } from './route-request';
 import type { StatsOverview } from '../src/lib/stats-overview';
 
-const database = isolatedPostgres('overview');
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const epoch = Date.UTC(2020, 0, 1);
 const unknown = {input: null, output: null, cached: null, reasoning: null, total: null};
@@ -18,7 +17,7 @@ type Event = {
   input?: number; output?: number; cached?: number; reasoning?: number; total?: number;
 };
 
-describe.skipIf(!database.enabled)('personal Stats overview (isolated PostgreSQL)', () => {
+postgresSuite('overview', 'personal Stats overview (isolated PostgreSQL)', database => {
   const adminToken = randomBytes(32).toString('hex');
   let raw: TestSql;
   let route: typeof import('../src/app/api/v1/stats/route');
@@ -30,14 +29,11 @@ describe.skipIf(!database.enabled)('personal Stats overview (isolated PostgreSQL
       PCP_BREAK_GLASS_ADMIN_LOGIN: '0', PCP_APP_URL: 'https://pcp.test',
       PCP_INSTANCE_SECRET: randomBytes(32).toString('hex'),
     });
-    const env = {...process.env, PCP_ADMIN_TOKEN: adminToken};
-    execFileSync(process.execPath, ['scripts/deploy-init.js'], {env, stdio: 'pipe', timeout: 20000});
+    database.deploy(adminToken);
     raw = database.connect();
     web = await import('../src/lib/web-session');
     route = await import('../src/app/api/v1/stats/route');
   }, 30000);
-
-  afterAll(database.close);
 
   async function account(id: string): Promise<Browser> {
     await raw`INSERT INTO users(id, oidc_issuer, oidc_sub, display_name)
@@ -48,11 +44,8 @@ describe.skipIf(!database.enabled)('personal Stats overview (isolated PostgreSQL
     const headers: Record<string, string> = {};
     if (typeof auth === 'string') headers.authorization = 'Bearer ' + auth;
     else if (auth) headers.cookie = web.SESSION_COOKIE + '=' + auth.sessionValue;
-    const res = await route.GET(new NextRequest('https://pcp.test/api/v1/stats' + query, {headers}));
-    expect(res.headers.get('cache-control')).toBe('private, no-store');
-    const result = await res.json();
-    expect(res.status, result.code).toBe(status);
-    return result;
+    const req = new NextRequest('https://pcp.test/api/v1/stats' + query, {headers});
+    return expectJson(route.GET(req), status, 'private, no-store');
   }
   const load = (user: Browser, query?: string): Promise<StatsOverview> => read(user, query);
   async function session(owner: Browser, id: string, events: Event[] = []) {
@@ -407,9 +400,7 @@ describe.skipIf(!database.enabled)('personal Stats overview (isolated PostgreSQL
     const native = randomUUID(), requestId = randomUUID(), external = 'device:codex:' + native;
     await raw`UPDATE sessions SET task_id='board-task', agent_name='codex', device_id='device',
       external_key=${external} WHERE id='board-session'`;
-    await raw`INSERT INTO plugin_instances (id, owner_user_id, device_id, label, token_hash, desired_config, credential_expires_at)
-      VALUES ('plugin', ${user.id}, 'device', 'Private device', ${hash(randomUUID())},
-        '{"schema_version":1,"sync_enabled":true,"poll_seconds":30}',now()+interval '1 day')`;
+    await seedSyncPlugin(raw, 'plugin', user.id, 'device', 'Private device', randomUUID());
     await raw`INSERT INTO connection_sessions(instance_id,session_id,purpose,local_key)
       VALUES ('plugin','board-session','upload',${external})`;
     const history = [

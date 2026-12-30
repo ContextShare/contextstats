@@ -1,12 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { randomBytes } from 'node:crypto';
-import { isolatedPostgres, type TestSql } from './isolated-postgres';
+import { postgresSuite, type TestSql } from './isolated-postgres';
+import { expectJson } from './route-request';
 import type { StatsForest } from '../src/lib/stats-forest';
 
-const database = isolatedPostgres('forest');
-
-describe.skipIf(!database.enabled)('personal Stats forest (isolated PostgreSQL)', () => {
+postgresSuite('forest', 'personal Stats forest (isolated PostgreSQL)', database => {
   const adminToken = randomBytes(32).toString('hex');
   let raw: TestSql;
   let route: typeof import('../src/app/api/v1/stats/forest/route');
@@ -24,17 +23,12 @@ describe.skipIf(!database.enabled)('personal Stats forest (isolated PostgreSQL)'
         'gates','reader','foreign','brief','links','policy','described','rounds','signals','anchors']) AS u(id)`;
   }, 30000);
 
-  afterAll(database.close);
-
   async function read(cookie?: string, query = '', status = 200, bearer?: string) {
     const headers: Record<string, string> = {};
     if (bearer) headers.authorization = 'Bearer ' + bearer;
     if (cookie) headers.cookie = web.SESSION_COOKIE + '=' + cookie;
-    const reply = await route.GET(new NextRequest('https://pcp.test/api/v1/stats/forest' + query, {headers}));
-    expect(reply.headers.get('cache-control')).toBe('private, no-store');
-    const result = await reply.json();
-    expect(reply.status, result.code).toBe(status);
-    return result;
+    const req = new NextRequest('https://pcp.test/api/v1/stats/forest' + query, {headers});
+    return expectJson(route.GET(req), status, 'private, no-store');
   }
 
   async function signedIn(id: string) {
@@ -316,14 +310,11 @@ describe.skipIf(!database.enabled)('personal Stats forest (isolated PostgreSQL)'
     const {POST} = await import('../src/app/api/v1/stats/forest/[id]/bindings/route');
     const {sessionValue,csrfValue} = await web.createWebSession('gates');
     const send = async (id:string,body:unknown,status=200,csrf=csrfValue) => {
-      const reply = await POST(new NextRequest('https://pcp.test/api/v1/stats/forest/'+id+'/bindings',{
-        method:'POST',headers:{cookie:web.SESSION_COOKIE+'='+sessionValue,'X-PCP-CSRF':csrf},
+      const req = new NextRequest('https://pcp.test/api/v1/stats/forest/'+id+'/bindings', {
+        method:'POST', headers:{cookie:web.SESSION_COOKIE+'='+sessionValue,'X-PCP-CSRF':csrf},
         body:JSON.stringify(body),
-      }),{params:{id}});
-      const value = await reply.json();
-      expect(reply.status,value.code).toBe(status);
-      expect(reply.headers.get('cache-control')).toBe('private, no-store');
-      return value;
+      });
+      return expectJson(POST(req, {params: {id}}), status, 'private, no-store');
     };
     const preview = {action:'preview'};
     await send('review',preview,403);

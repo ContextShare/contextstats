@@ -1,13 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { isolatedPostgres, type TestSql } from './isolated-postgres';
+import { postgresSuite, seedSyncPlugin, type TestSql } from './isolated-postgres';
+import { expectJson, loginFor, loginPair } from './route-request';
 import { STATS_BODY_BYTES, STATS_PAGE_SIZE, STATS_SESSION_LIMIT } from '../src/lib/session-stats/contract';
 
-const database = isolatedPostgres('stats');
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const credential = () => 'pcpi_' + randomBytes(32).toString('hex');
 const key = (i: number) => i.toString(16).padStart(64, '0');
@@ -31,13 +31,11 @@ function request(path: string, auth?: Auth, body?: object | string) {
 
 async function response(result: Promise<Response>, status = 200) {
   const res = await result;
-  const json = await res.json();
-  expect(res.status, json.code).toBe(status);
   expect(res.headers.get('cache-control')).toContain('no-store');
-  return json;
+  return expectJson(res, status);
 }
 
-describe.skipIf(!database.enabled)('session statistics (disposable PostgreSQL)', () => {
+postgresSuite('stats', 'session statistics (disposable PostgreSQL)', database => {
   let raw: TestSql;
   let lifecycle: typeof import('../src/app/api/v1/plugin/lifecycle/route');
   let sync: typeof import('../src/app/api/v1/plugin/sync/route');
@@ -46,10 +44,7 @@ describe.skipIf(!database.enabled)('session statistics (disposable PostgreSQL)',
   let owner: Browser, stranger: Browser;
   const token = credential(), otherDevice = credential(), foreign = credential();
 
-  async function device(id: string, secret: string, user = 'owner') {
-    await raw`INSERT INTO plugin_instances(id, owner_user_id, device_id, label, token_hash, desired_config, credential_expires_at)
-      VALUES (${id}, ${user}, ${id}, ${id}, ${hash(secret)}, '{"schema_version":1,"sync_enabled":true,"poll_seconds":30}', now()+interval '1 day')`;
-  }
+  const device = (id: string, secret: string, user = 'owner') => seedSyncPlugin(raw, id, user, id, id, secret);
 
   beforeAll(async () => {
     await database.create({
@@ -77,9 +72,7 @@ describe.skipIf(!database.enabled)('session statistics (disposable PostgreSQL)',
     expect(await raw`SELECT 1 FROM schema_migrations WHERE version='048_session_stats_timing'`).toHaveLength(1);
     await raw`INSERT INTO users (id, oidc_issuer, oidc_sub, display_name) VALUES
       ('owner', 'https://id.test', 'one', 'Owner'), ('other', 'https://id.test', 'two', 'Other')`;
-    const {createWebSession} = await import('../src/lib/web-session');
-    owner = await createWebSession('owner');
-    stranger = await createWebSession('other');
+    [owner, stranger] = await loginPair(loginFor, 'owner', 'other');
     await device('desktop', token);
     await device('tablet', otherDevice);
     await device('foreign', foreign, 'other');
@@ -88,8 +81,6 @@ describe.skipIf(!database.enabled)('session statistics (disposable PostgreSQL)',
     stats = await import('../src/app/api/v1/plugin/session-stats/route');
     review = await import('../src/app/api/v1/sessions/[id]/stats/route');
   }, 30000);
-
-  afterAll(database.close);
 
   const submit = (body: object | string, auth: Auth = token) =>
     stats.POST(request('plugin/session-stats', auth, body));

@@ -1,14 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
-import { isolatedPostgres, type TestSql } from './isolated-postgres';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-const database = isolatedPostgres('usage');
+import { postgresSuite, seedMemberAndAdmin, type TestSql } from './isolated-postgres';
+import { expectJson } from './route-request';
+import { beforeAll, expect, it, vi } from 'vitest';
 
 const bytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data), 'utf8');
 const root = 'https://pcp.test/api/v1/stats/context-usage';
 
-describe.skipIf(!database.enabled)('core context bandwidth and private Stats reports (isolated PostgreSQL)', () => {
+postgresSuite('usage', 'core context bandwidth and private Stats reports (isolated PostgreSQL)', database => {
   const token = randomBytes(32).toString('hex');
   let sql: TestSql;
   let route: typeof import('../src/app/api/v1/stats/context-usage/route');
@@ -20,8 +19,7 @@ describe.skipIf(!database.enabled)('core context bandwidth and private Stats rep
     sql = await database.migrate({
       PCP_STATS_ENABLED: 'true', PCP_BREAK_GLASS_ADMIN_LOGIN: '1', PCP_ADMIN_TOKEN: token,
     });
-    await sql`INSERT INTO users(id,oidc_issuer,oidc_sub,display_name,is_admin) VALUES
-      ('owner','https://id.test','one','One',false),('other','https://id.test','two','Two',true)`;
+    await seedMemberAndAdmin(sql, 'owner', 'other');
     await sql`INSERT INTO tasks(id,title,owner_user_id)
       SELECT id,'Private title','owner' FROM unnest(ARRAY['eligible','gates','data','warnings','safe','later','legacy']) t(id)`;
     await sql`INSERT INTO tasks(id,title,owner_user_id) VALUES ('foreign','Hidden','other')`;
@@ -43,17 +41,11 @@ describe.skipIf(!database.enabled)('core context bandwidth and private Stats rep
     admin = (await web.createWebSession('other')).sessionValue;
   }, 30000);
 
-  afterAll(database.close);
-
   async function read(query = '', status = 200, cookie: string | null = owner, bearer?: string) {
     const headers: Record<string,string> = {};
     if (cookie) headers.cookie = web.SESSION_COOKIE+'='+cookie;
     if (bearer) headers.authorization = 'Bearer '+bearer;
-    const res = await route.GET(new NextRequest(root+query,{headers}));
-    const data = await res.json();
-    expect(res.status, data.code).toBe(status);
-    expect(res.headers.get('cache-control')).toBe('private, no-store');
-    return data;
+    return expectJson(route.GET(new NextRequest(root + query, {headers})), status, 'private, no-store');
   }
 
   async function event(sessionId: string, taskId: string, total: number, other: number, targets: string[]) {
