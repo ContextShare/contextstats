@@ -5,6 +5,7 @@ import { ContextHelp } from '@/components/context-help';
 import type { StatsOverview } from '@/lib/stats-overview';
 import { axisStep, linePath, measures, projectLines, sumMeasured, utcDays, type TokenMeasure } from './chart-data';
 import { control, count, field, panel, quiet } from './display';
+import { observeSize } from './observe-size';
 
 type Line = ReturnType<typeof projectLines>[number];
 type Id = Line['id'];
@@ -63,15 +64,7 @@ function Plot({ lines, dates, cursor, inspect, measure }: {
 }) {
   const area = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
-  useEffect(() => {
-    const element = area.current;
-    if (!element) return;
-    const resize = () => setWidth(Math.max(180, element.clientWidth));
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  useEffect(() => observeSize(area.current, element => setWidth(Math.max(180, element.clientWidth))), []);
 
   const left = 44, right = width - 10, top = 18, bottom = 188;
   const last = dates.length - 1;

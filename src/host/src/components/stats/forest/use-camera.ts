@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { card, clampCamera, fit, scaleAt, type Camera, type Model, type Point } from './model';
+import { observeSize } from '../observe-size';
 
 const zero = {x: 0, y: 0};
 const distance = (a: Point, b: Point) => Math.max(1, Math.hypot(a.x-b.x, a.y-b.y));
@@ -30,17 +31,9 @@ export function useCamera(model: Model, target: {id: string} | null, selected?: 
     change({...view,x:view.x-x/view.zoom,y:view.y-y/view.zoom});
   }
 
-  useEffect(() => {
-    const element = screen.current;
-    if (!element) return;
-    function measure() {
-      if (element?.clientWidth && element.clientHeight) setSize({width: element.clientWidth, height: element.clientHeight});
-    }
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  useEffect(() => observeSize(screen.current, ({clientWidth: width, clientHeight: height}) => {
+    if (width && height) setSize({width, height});
+  }), []);
   useEffect(() => {
     const element = screen.current;
     if (!element) return;

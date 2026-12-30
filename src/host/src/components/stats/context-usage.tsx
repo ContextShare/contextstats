@@ -10,7 +10,7 @@ import {
   type BootstrapUsage, type ContextUsage, type ContextWarning, type ContextWarningRow, type ContextRetrieval,
 } from '@/lib/session-stats/context-usage-contract';
 import { share } from './chart-data';
-import { contextSize, control, count, link, panel, quiet } from './display';
+import { contextSize, control, count, coverage, link, panel, quiet, sessionCount } from './display';
 import { timelinePath, useStatsRead } from './query';
 
 // Keep the forest selection intact when the owner changes the reporting window.
@@ -246,7 +246,7 @@ function Metrics(props: Pages & {primary: Pages}) {
     <Optimizations data={value} />
     <details>
       <summary className="w-fit cursor-pointer py-2 font-medium text-sky-800 hover:underline dark:text-sky-300">
-        Context breakdown{warned && <span className="ml-2 text-amber-800 dark:text-amber-300">Review {count(value.warning_sessions)} {value.warning_sessions===1?'session':'sessions'}</span>}
+        Context breakdown{warned && <span className="ml-2 text-amber-800 dark:text-amber-300">Review {sessionCount(value.warning_sessions)}</span>}
       </summary>
       <div className="space-y-3 pb-1">
         {evidence && evidence.measured>0 && <>
@@ -273,14 +273,13 @@ function Metrics(props: Pages & {primary: Pages}) {
           <ContextHelp label="Direct history" help="Drift counts UTF-8 bytes of task descriptions, user, assistant and correction messages. Each external passage counts once per response. Older records may also include tool output or system messages." />
         </p>}
         {value.content_sessions ? <>
-          {!props.single && <p className={quiet}>Drift evaluated in {count(value.content_sessions)} of {count(value.home_sessions)}{' '}
-            {value.home_sessions === 1 ? 'session' : 'sessions'} with recorded requests.</p>}
+          {!props.single && <p className={quiet}>Drift evaluated in {coverage(value.content_sessions,value.home_sessions)} with recorded requests.</p>}
           {!warned && <p className="font-medium">No drift threshold reached for the measured text.</p>}
         </> : <p className={quiet}>Drift · <strong>Unmeasured</strong> · {value.legacy_requests === value.requests
           ? 'Older records contain traffic counts only.' : 'No direct history text was measured.'}</p>}
         {warned && <div role="status" className="rounded-md bg-amber-50 p-2 text-amber-950 dark:bg-amber-950 dark:text-amber-100">
           <p className="flex items-start gap-1.5 font-semibold"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />
-            Possible drift in {count(value.warning_sessions)} of {count(value.content_sessions)} {value.content_sessions === 1 ? 'session' : 'sessions'} with direct history text
+            Possible drift in {coverage(value.warning_sessions,value.content_sessions)} with direct history text
           </p>
           <ul className="my-1 list-disc space-y-1 pl-5">
             {value.reasons.map(reason => <li key={reason}>{explanations[reason]}</li>)}

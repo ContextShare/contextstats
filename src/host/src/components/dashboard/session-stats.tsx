@@ -10,6 +10,7 @@ import { TokenBreakdown } from './stats-detail';
 import { ActivityChart } from './activity-chart';
 import { ActivityInspector } from './activity-inspector';
 import { ContextUsagePanel } from '../stats/context-usage';
+import { observeSize } from '../stats/observe-size';
 import { waiting } from './activity-labels';
 import { clipDuration, intervalEvents, intervalLabel, sameRange, zoomAt } from './stats-window';
 import styles from './session-stats.module.css';
@@ -77,13 +78,7 @@ export function SessionStats({ sessionId, open, contextFirst = false, onOpenChan
   const [contextOnly,setContextOnly]=useState(contextFirst);
   useEffect(()=>{ setContextOnly(contextFirst); },[contextFirst,sessionId,open]);
   useEffect(()=>{ if(scroller.current)scroller.current.scrollTop=0; },[contextOnly]);
-  useEffect(()=>{
-    const pane=scroller.current;
-    if(!pane)return;
-    const observer=new ResizeObserver(()=>pane.style.setProperty('--body-height',pane.clientHeight+'px'));
-    observer.observe(pane);
-    return ()=>observer.disconnect();
-  },[open]);
+  useEffect(()=>observeSize(scroller.current, pane=>pane.style.setProperty('--body-height',pane.clientHeight+'px')), [open]);
   const [size,setSize]=useState(initialSize);
   const [query,setQuery]=useState('');
   const [kind,setKind]=useState('all');

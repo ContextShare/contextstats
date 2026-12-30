@@ -3,6 +3,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { coverageMs, inRange, type Activity, type Range, type TimedEvent } from '@/lib/stats/activity.mjs';
 import { ContextHelp } from '@/components/context-help';
+import { observeSize } from '../stats/observe-size';
 import { laneInfo } from './activity-labels';
 import { clock, duration, operationName, tokensReported } from './stats-display';
 import { clamp, intervalLabel, packEvents, ratio, sameRange, snapTime, zoomAt } from './stats-window';
@@ -30,11 +31,9 @@ function useTrackSize() {
       const width = el.getBoundingClientRect().width;
       setSize({width,touch: media.matches || width < 290});
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    const disconnect = observeSize(el, measure);
     media.addEventListener('change',measure);
-    measure();
-    return () => { observer.disconnect(); media.removeEventListener('change',measure); };
+    return () => { disconnect?.(); media.removeEventListener('change',measure); };
   },[]);
   return {ruler,...size};
 }

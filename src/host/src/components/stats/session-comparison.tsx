@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { ChartNoAxesGantt, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionInsight, StatsOverview, StatsPage, StatsSort } from '@/lib/stats-overview';
-import { share } from './chart-data';
-import { contextSize, control, count, detailHints, duration, field, metricHints, panel, quiet } from './display';
+import { measures, share } from './chart-data';
+import { contextSize, control, count, detailHints, duration, field, metricHints, panel, quiet, sessionCount } from './display';
 import { ContextHelp } from '@/components/context-help';
 import { Table } from '@cdk/table';
 import { sortControls } from '@cdk/sort';
@@ -16,16 +16,21 @@ import { outcomes } from '@/components/session-health/summary';
 import { useHealth } from '@/components/session-health/use-health';
 
 const labels = {
-  title: 'Session', recent: 'Last active', input: 'Input tokens', context: 'Remote context', tokens: 'Total tokens',
+  title: 'Session', recent: 'Last active', input: 'Input tokens', context: 'Remote context', tokens: measures.total,
   timed: 'Measured time', waiting: 'Waiting', tools: 'Tool calls', failures: 'Failures', retries: 'Retries',
 } satisfies Record<StatsSort, string>;
 type Metric = Exclude<StatsSort,'title' | 'recent'>;
 const widths = {title: 220, recent: 124, input: 136, context: 156, tokens: 136, timed: 144, waiting: 114, tools: 118, failures: 114, retries: 104};
 
-function metrics(row: SessionInsight): Record<Metric,number | null> {
-  return {input: row.usage.input, context: row.context_bytes, tokens: row.usage.total, timed: row.timed_ms, waiting: row.wait_ms,
-    tools: row.tools, failures: row.failures, retries: row.retries};
-}
+const metrics: Record<Metric, (row: SessionInsight) => number | null> = {
+  input: row => row.usage.input, context: row => row.context_bytes, tokens: row => row.usage.total,
+  timed: row => row.timed_ms, waiting: row => row.wait_ms, tools: row => row.tools,
+  failures: row => row.failures, retries: row => row.retries,
+};
+const detailMetrics = ['timed', 'waiting', 'tools', 'failures', 'retries'] as const;
+const tokenDetails = ['cached', 'output', 'reasoning'] as const;
+const formatMetric = (id: Exclude<Metric,'context'>, value: number | null) =>
+  id === 'timed' || id === 'waiting' ? duration(value) : count(value);
 
 function Signal({label, description}: {label: string; description: string}) {
   return <span className="relative mt-1 block text-xs font-normal" data-session-health>
@@ -52,16 +57,14 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
   const label = useId();
   const details = useId();
   const { title, last_active, usage, timed_ms, wait_ms } = session;
-  const values = metrics(session);
-  const extra = [
-    ['Measured time', duration(session.timed_ms), metricHints.timed], ['Waiting', duration(session.wait_ms), metricHints.waiting],
-    ['Tool calls', count(session.tools), metricHints.tools], ['Failures', count(session.failures), metricHints.failures],
-    ['Retries', count(session.retries), metricHints.retries], ['Elapsed time', duration(session.elapsed_ms), detailHints.elapsed],
+  const extra = expanded ? [
+    ...detailMetrics.map(id => [labels[id], formatMetric(id, metrics[id](session)), metricHints[id]]),
+    ['Elapsed time', duration(session.elapsed_ms), detailHints.elapsed],
     ['Time unmeasured', duration(session.unmeasured_ms), detailHints.unmeasured],
     ['Waiting share of measured time', share(wait_ms, timed_ms) ?? 'Unmeasured', detailHints.waitShare],
-    ['Input', count(usage.input), metricHints.input], ['Cached input', count(usage.cached), detailHints.cached],
-    ['Output', count(usage.output), detailHints.output], ['Reasoning output', count(usage.reasoning), detailHints.reasoning],
-  ].filter(([,value]) => value !== 'Unmeasured');
+    [measures.input, count(usage.input), metricHints.input],
+    ...tokenDetails.map(id => [measures[id], count(usage[id]), detailHints[id]]),
+  ].filter(([,value]) => value !== 'Unmeasured') : [];
   const active = new Date(last_active);
   return <>
     <tr role="row" className="grid grid-cols-3 items-start gap-y-3 border-t border-slate-200 p-3 text-xs tabular-nums dark:border-slate-800 sm:px-5 lg:table-row lg:hover:bg-slate-50 dark:lg:hover:bg-slate-800/50">
@@ -79,23 +82,26 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
           <span className="lg:mt-1 lg:block">{active.toLocaleTimeString(undefined, { timeStyle: 'short' })}</span>
         </time>
       </td>
-      {visible.map(id => <td key={id} role="cell" data-metric={id}
-        className={'min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right ' +
-          (values[id] === null ? 'hidden lg:table-cell' : '')}>
-        <span className={'mb-1 flex items-center text-[11px] tracking-tight min-[380px]:text-xs min-[380px]:tracking-normal lg:hidden ' + quiet}>
-          <span>{labels[id]}</span><ContextHelp label={labels[id]} help={metricHints[id]} />
-        </span>
-        {values[id] === null ? <span className={quiet} title="No measurement reported">
-          <span aria-hidden>—</span><span className="sr-only">No measurement reported</span>
-        </span> : id === 'context' ? <Link prefetch={false} href={timelinePath(session.id,days)+'&stats_view=context'}
-          className="font-medium text-sky-800 hover:underline dark:text-sky-300" aria-describedby={label}>
-          {contextSize(values[id])}
-        </Link> : <span className={id === 'failures' && session.failures ? 'font-semibold text-rose-700 dark:text-rose-300' : 'font-medium'}>
-          {id === 'timed' || id === 'waiting' ? duration(values[id]) : count(values[id])}
-        </span>}
-        {id === 'tokens' && usage.total !== null && session.partial.missing_total > 0 &&
-          <span className="block text-[11px] text-amber-800 dark:text-amber-300">Partial</span>}
-      </td>)}
+      {visible.map(id => {
+        const value = metrics[id](session);
+        return <td key={id} role="cell" data-metric={id}
+          className={'min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right ' +
+            (value === null ? 'hidden lg:table-cell' : '')}>
+          <span className={'mb-1 flex items-center text-[11px] tracking-tight min-[380px]:text-xs min-[380px]:tracking-normal lg:hidden ' + quiet}>
+            <span>{labels[id]}</span><ContextHelp label={labels[id]} help={metricHints[id]} />
+          </span>
+          {value === null ? <span className={quiet} title="No measurement reported">
+            <span aria-hidden>—</span><span className="sr-only">No measurement reported</span>
+          </span> : id === 'context' ? <Link prefetch={false} href={timelinePath(session.id,days)+'&stats_view=context'}
+            className="font-medium text-sky-800 hover:underline dark:text-sky-300" aria-describedby={label}>
+            {contextSize(value)}
+          </Link> : <span className={id === 'failures' && value ? 'font-semibold text-rose-700 dark:text-rose-300' : 'font-medium'}>
+            {formatMetric(id, value)}
+          </span>}
+          {id === 'tokens' && value !== null && session.partial.missing_total > 0 &&
+            <span className="block text-[11px] text-amber-800 dark:text-amber-300">Partial</span>}
+        </td>;
+      })}
       <td role="cell" className="col-span-3 lg:py-1 lg:pl-1 lg:pr-4">
         <div className="flex items-center gap-1 lg:justify-end">
           <Link href={timelinePath(session.id, days)} prefetch={false}
@@ -153,7 +159,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const visible = sorting.keys.filter((id): id is Metric => {
     if (id==='title' || id==='recent') return false;
     if (id===sort || id==='input' || id==='context' || id==='tokens')
-      return sessions.some(session => metrics(session)[id] !== null);
+      return sessions.some(session => metrics[id](session) !== null);
     return id==='failures' && sessions.some(session => (session.failures ?? 0)>0);
   });
   if (byContext) visible.sort((a,b)=>Number(b===sort)-Number(a===sort));
@@ -188,7 +194,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
         <p role="status" className={'mt-1 text-xs ' + quiet}>{pending ? 'Updating sessions…' :
           total === 0 ? 'No measurements for this window' :
           (pages > 1 ? count(start + 1) + '–' + count(start + sessions.length) + ' of ' : '') +
-          count(total) + (total === 1 ? ' session' : ' sessions')}</p>
+          sessionCount(total)}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-1">

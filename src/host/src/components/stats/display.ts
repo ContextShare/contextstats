@@ -18,8 +18,8 @@ export function duration(ms: number | null) {
 export const field = 'min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50';
 export const control = field + ' inline-flex shrink-0 items-center justify-center gap-1.5 font-medium hover:bg-slate-100 disabled:cursor-default disabled:opacity-50 dark:hover:bg-slate-800';
 export const active = 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200';
-export const coverage = (measured: number, total: number) =>
-  count(measured) + ' of ' + count(total) + (total === 1 ? ' session' : ' sessions');
+export const sessionCount = (total: number) => count(total) + (total === 1 ? ' session' : ' sessions');
+export const coverage = (measured: number, total: number) => count(measured) + ' of ' + sessionCount(total);
 
 export const metricHints = {
   title: 'Personal, unarchived sessions active within the selected days. Totals include all pages.',

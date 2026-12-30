@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Clock3, Coins, Hourglass, MessagesSquare } from 'lucide-react';
 import { ContextHelp } from '@/components/context-help';
 import type { StatsOverview } from '@/lib/stats-overview';
-import { count, coverage, detailHints, duration, metricHints, panel, quiet } from './display';
+import { count, coverage, detailHints, duration, metricHints, panel, quiet, sessionCount } from './display';
 import { share } from './chart-data';
 import { Actions, Tokens } from './distribution';
 import { Efficiency } from './efficiency';
@@ -37,7 +37,7 @@ function Totals({ total, summary }: Pick<StatsOverview, 'summary' | 'total'>) {
         </div>)}
     </dl>
     {waiting && <p className={'border-t border-slate-200 px-3 py-2 text-xs leading-5 dark:border-slate-800 sm:px-5 ' + quiet}>
-      Waiting share <strong>{waiting}</strong> · {count(paired.count)} {paired.count === 1 ? 'session' : 'sessions'}
+      Waiting share <strong>{waiting}</strong> · {sessionCount(paired.count)}
       <ContextHelp label="Waiting share" help={detailHints.waitShare} />
     </p>}
   </section>;
