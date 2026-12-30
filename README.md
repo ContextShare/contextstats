@@ -9,7 +9,7 @@ tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
 The plain build excludes these modules. The shared controls, byte
-formatter and rendering checks require core 0.4.81 or newer in the 0.4 series.
+formatter and rendering checks require core 0.4.84 or newer in the 0.4 series.
 
 The original implementation and history through
 [core 0.4.51](https://github.com/ContextShare/contextshare/tree/2b4b28f)
@@ -19,7 +19,7 @@ the packaged host tests against a disposable database.
 
 ## Library entry point
 
-Version 0.6.10 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.11 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session analytics
@@ -33,6 +33,8 @@ On desktop, drag a column separator in **Compare sessions** or focus the
 separator and use the left and right arrow keys. Double-click it or press
 Home to reset that column. This uses the same controls as Projects. The
 browser retains widths by column so changing the sort or page keeps them.
+Choose a measurement heading to rank sessions. The arrow marks the current
+ranking. The information button explains the measurement without sorting.
 On narrow screens the measurements appear beside their labels in each row.
 The timeline icon opens a recording and the chevron expands details.
 
