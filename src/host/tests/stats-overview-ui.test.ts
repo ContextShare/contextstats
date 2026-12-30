@@ -6,6 +6,7 @@ import { Overview } from '../src/components/stats/overview';
 import { checkOverview, firstPage, overviewPath, timelineDays, timelinePath, timelineTask } from '../src/components/stats/query';
 import { axisStep, linePath, projectLines, sectors, share, sumMeasured, utcDays } from '../src/components/stats/chart-data';
 import { estimateCost, figures } from '../src/components/stats/efficiency-data';
+import { detailHints, metricHints } from '../src/components/stats/display';
 
 const usage = { total: 100, input: 75, cached: 60, output: 25, reasoning: 10 };
 const missing = { total: null, input: null, cached: null, output: null, reasoning: null };
@@ -199,6 +200,46 @@ describe('Stats overview markup', () => {
   afterAll(() => { vi.unstubAllGlobals(); });
   const render = (data: StatsOverview) =>
     renderToStaticMarkup(React.createElement(Overview, { data, pending: false, change: vi.fn() }));
+
+  it('separates column resizing, sorting and contextual help on desktop and keeps labels on narrow screens', () => {
+    const data = sample();
+    data.sessions[0].usage = usage;
+    const html = render(data);
+    const table = html.split('aria-label="Session comparison"')[1].split('</table>')[0];
+    const head = table.split('</thead>')[0];
+    const rows = table.split('<tbody')[1];
+    expect(head).toContain('lg:table-header-group');
+    for (const label of ['Session', 'Last active', 'Input tokens', 'Remote context', 'Total tokens']) {
+      expect(head).toContain('aria-label="Sort by ' + label.toLowerCase() + '"');
+      expect(head).toContain('aria-label="About ' + label + '"');
+      expect(head).toContain('role="separator" aria-label="Resize ' + label + ' column"');
+      if (label !== 'Session') expect(rows).toContain('aria-label="About ' + label + '"');
+    }
+    expect(head).not.toContain('Resize Failures column');
+    expect(head).toMatch(/aria-label="Sort by input tokens"[^]*?<\/button><span[^>]*><button[^>]*aria-label="About Input tokens"/);
+    expect(rows).toContain('aria-label="View timeline"');
+    expect(rows).toContain('aria-label="Details"');
+    expect(rows).not.toContain('role="separator"');
+    expect(html).not.toMatch(/How to read metrics|role="tooltip"|Input tokens include cached input|The median is the middle/);
+    for (const label of ['session sorting', 'Only measured', 'Recorded tokens', 'Time by action', 'Token use',
+      'Tokens by project', 'Efficiency', 'Time to first token', 'Rates per million tokens']) {
+      expect(html).toContain('aria-label="About ' + label + '"');
+    }
+  });
+
+  it('explains measurement scope, gaps and reported zeros even when a column is omitted', () => {
+    expect(metricHints.input).toContain('cached input over the full session');
+    expect(metricHints.input).toContain('remote context, total tokens, then recent activity');
+    expect(metricHints.context).toContain('selected days');
+    expect(metricHints.tokens).toContain('Partial totals');
+    expect(metricHints.timed).toContain('Overlapping action intervals count once');
+    expect(detailHints.measured).toContain('recorded zeros');
+    expect(detailHints.unmeasured).toContain('idle');
+    const html = render({...sample(),...firstPage,sort:'context',measured:true,compared:0,sessions:[]});
+    expect(html).toContain('aria-label="About session sorting"');
+    expect(html).toContain('aria-label="About Only measured"');
+    expect(html).not.toContain('aria-label="Resize Remote context column"');
+  });
 
   it('shows percentiles, sample sizes, sparse warnings and empty rates without offering estimates for incomplete counts', () => {
     const data = sample();

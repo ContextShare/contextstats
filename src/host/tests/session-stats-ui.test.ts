@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildActivity } from '../src/lib/stats/activity.mjs';
 import { ActivityInspector } from '../src/components/dashboard/activity-inspector';
+import { SessionStats } from '../src/components/dashboard/session-stats';
 import { StatsDetail, TokenBreakdown } from '../src/components/dashboard/stats-detail';
 import { buildTimeline } from '../src/lib/stats/timeline.mjs';
 import { clock, countReports, describeRows, duration, matchesEvent, position, responseTiming, tokensReported } from '../src/components/dashboard/stats-display';
@@ -11,6 +12,28 @@ const start = Date.UTC(2026, 5, 14);
 const message = { id: 'private-anchor', ordinal: 47, role: 'user' };
 
 describe('Session stats display', () => {
+  it('anchors ChatGPT Web tool calls and partial usage to the original assistant message and provider time', () => {
+    const assistant = {id:'chatgpt-anchor',ordinal:2,role:'assistant',providerTimestamp:new Date(start).toISOString(),
+      observedAt:new Date(start+86_400_000).toISOString()};
+    const timeline = buildTimeline([assistant], [
+      {message_id:assistant.id,key:'message-usage',sequence:65,kind:'message',state:'complete',start_ms:start,
+        usage:{input:35,cached:0}},
+      {message_id:assistant.id,key:'web-tool',sequence:66,kind:'tool',state:'complete',tool:'web',
+        start_ms:start+20,end_ms:start+270,detail:{name:'web.search'}},
+      {message_id:assistant.id,key:'no-time',sequence:67,kind:'tool',state:'unknown',tool:'other'},
+    ]);
+    expect(timeline.startMs).toBe(start);
+    expect(timeline.usage).toEqual({input:35,cached:0,output:null,reasoning:null,total:null});
+    expect(timeline.measured).toBe(1);
+    const operations = describeRows(timeline.rows).filter(item => item.row.kind === 'tool');
+    expect(operations.map(item => item.row.messageId)).toEqual([assistant.id,assistant.id]);
+    expect(operations[0].detail).toContain('web.search · Message #2');
+    expect(operations.map(item => item.row.durationMs)).toEqual([250,null]);
+    expect(buildTimeline([assistant]).rows.find(row=>row.kind==='message')).toMatchObject({
+      startMs:start,timeSource:'provider',durationMs:null,
+    });
+  });
+
   it('distinguishes repeated operations at a single message without exposing event or message IDs', () => {
     const base = { message_id: message.id, state: 'complete' as const, round_key: 'a'.repeat(64) };
     const timeline = buildTimeline([message], [
@@ -70,6 +93,19 @@ describe('recorded action details', () => {
   const entries = new Map(describeRows(timeline.rows).map(e => [e.row.key,e]));
   const activity = buildActivity(timeline);
   const items = [...activity.events, ...activity.unplaced];
+  it('provides timeline and measurement help without a permanent legend or interaction guide', () => {
+    const html = renderToStaticMarkup(React.createElement(SessionStats, {
+      sessionId:'timeline-example',open:true,onOpenChange:vi.fn(),busy:false,timeline,entries:[...entries.values()],
+      decisionWaits:[],progress:0,spotlight:null,notice:'',error:'',refresh:vi.fn(),choose:vi.fn(),
+    }));
+    expect(html).not.toMatch(/Grouped events|Drag across any row|role="tooltip"/);
+    for (const action of ['About timeline','About Turn time','About Response time','About Token reports',
+      'Event list','Longest wait','Zoom in','Zoom out']) {
+      expect(html).toContain('aria-label="' + action + '"');
+    }
+    expect(html).toContain('data-lane="command"');
+    expect(html).toContain('>Commands</button>');
+  });
   function render(key?:string) {
     return renderToStaticMarkup(React.createElement(ActivityInspector, {
       items,selected:items.find(e=>e.key===key)??null,entries,selection:null,origin:start,grouped:false,reports:vi.fn(),
