@@ -8,8 +8,8 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. The shared contextual help and
-resizable tables require core 0.4.69 or newer in the 0.4 series.
+The plain build excludes these modules. The shared controls and byte
+formatter require core 0.4.75 or newer in the 0.4 series.
 
 The original implementation and history through
 [core 0.4.51](https://github.com/ContextShare/contextshare/tree/2b4b28f)
@@ -19,7 +19,7 @@ the packaged host tests against a disposable database.
 
 ## Library entry point
 
-Version 0.6.5 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.6 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session analytics
@@ -265,5 +265,5 @@ revision again before deployment. Package publication alone never deploys.
 
 Initialize the pinned [ContextShare CDK](https://github.com/ContextShare/contextsharecdk)
 with `git submodule update --init --checkout -- lib` before packaging.
-The core app uses the CDK controls for this component’s UI. This repository
-uses its offline verification script in `ci/verify.sh`. The host supplies React and the shared UI controls at build time. Standalone tests still work without the submodule.
+Jenkins runs `ci/verify.sh` on push. The host supplies React and the shared
+controls at build time. Standalone library checks need no submodule.
