@@ -1,10 +1,7 @@
-import { oidcMember } from '@/lib/oidc-access';
 import { sql } from 'drizzle-orm';
 import { decisionWaitsBySession, sessionsWithDecisions } from '@features/approval/stats';
-import { componentAvailable } from '../component-settings';
-import { db } from '../db';
 import { visibleSessionsFilter } from '../session-access';
-import { LifecycleError } from '../session-writer-lock';
+import { readOwnerStats } from './enabled';
 import type { StatsOverview, StatsPage } from '../stats-overview';
 import type { UiActor } from '../ui-auth';
 import { contextMeasurements } from './context-usage';
@@ -17,16 +14,7 @@ type Report = Omit<StatsOverview,'days' | 'limit' | 'order' | 'sort'>;
 // An admin's broad session visibility and linked identities never expand it.
 export async function readStatsOverview(actor: Personal, cookieHash: string, days: StatsOverview['days'], paging: StatsPage)
   : Promise<StatsOverview | {disabled: true}> {
-  return db.transaction(async tx => {
-    const [owner] = await tx.execute<{permitted: boolean; enabled: boolean}>(sql`
-      SELECT ${oidcMember()} AS permitted,
-        u.component_preferences->'contextstats' IS DISTINCT FROM 'false'::jsonb AS enabled
-      FROM users u JOIN web_sessions w ON w.user_id=u.id
-      WHERE u.id=${actor.userId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()`);
-    if (!owner) throw new LifecycleError('SESSION_EXPIRED', 401);
-    if (!owner.permitted) throw new LifecycleError('FORBIDDEN', 403);
-    if (!owner.enabled || !componentAvailable('contextstats')) return {disabled: true as const};
-
+  return readOwnerStats(actor.userId, cookieHash, async tx => {
     const cohort = sql`
       SELECT sessions.id, sessions.title, greatest(sessions.created_at,sessions.last_message_at) AS last_active,
         p.id AS project_id, p.display_name AS project_name
@@ -133,5 +121,5 @@ export async function readStatsOverview(actor: Personal, cookieHash: string, day
     FROM grouped)
     ${projectReport(days, paging)}`);
     return { days, limit: paging.limit, sort: paging.sort, order: paging.order, ...row.report };
-  }, {isolationLevel: 'repeatable read', accessMode: 'read only'});
+  });
 }

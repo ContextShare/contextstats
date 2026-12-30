@@ -1,7 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { authenticateUi } from '@/lib/ui-auth';
-import { SESSION_COOKIE, sha256Hex } from '@/lib/web-session';
-import { statsError, statsFailure, statsReply } from '@/lib/session-stats/http';
+import { ownerStatsRequest } from '@/lib/session-stats/http';
 import { readStatsOverview } from '@/lib/session-stats/overview';
 import { statsSorts, type StatsSort, type StatsPage } from '@/lib/stats-overview';
 
@@ -26,16 +24,6 @@ function parse(query: URLSearchParams) {
 }
 
 export async function GET(request: NextRequest) {
-  try {
-    const auth = await authenticateUi(request);
-    if ('error' in auth) return statsError(auth.code, auth.status);
-    if (auth.actor.kind !== 'user') return statsError('OWNER_SIGN_IN_REQUIRED', 403);
-    const cookie = request.cookies.get(SESSION_COOKIE)?.value;
-    if (!cookie) return statsError('SESSION_EXPIRED', 401);
-    const range = parse(request.nextUrl.searchParams);
-    if (!range) return statsError('INVALID_RANGE', 400);
-    return statsReply(await readStatsOverview(auth.actor, sha256Hex(cookie), range.days, range.paging));
-  } catch (error) {
-    return statsFailure(error);
-  }
+  return ownerStatsRequest(request, parse, 'INVALID_RANGE',
+    (actor, hash, range) => readStatsOverview(actor, hash, range.days, range.paging));
 }

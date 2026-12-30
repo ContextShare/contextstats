@@ -1,9 +1,6 @@
-import { oidcMember } from '@/lib/oidc-access';
 import { sql } from 'drizzle-orm';
-import { componentAvailable } from '../component-settings';
-import { db } from '../db';
 import { visibleSessionsFilter } from '../session-access';
-import { LifecycleError } from '../session-writer-lock';
+import { readOwnerStats } from './enabled';
 import { approvedTaskBridgePairs } from '@features/approval/stats';
 import type { ForestReference, ForestTask, StatsForest } from '../stats-forest';
 import type { UiActor } from '../ui-auth';
@@ -100,16 +97,7 @@ const taskSignals = sql`
 // associations, not reads. Neither sibling access nor a shared project proves
 // that context was used. No transcript, event payload or link label is read.
 export async function readStatsForest(actor: Personal, cookieHash: string): Promise<StatsForest | {disabled: true}> {
-  return db.transaction(async tx => {
-    const [owner] = await tx.execute<{permitted: boolean; enabled: boolean; admin: boolean}>(sql`
-      SELECT ${oidcMember()} AS permitted, u.is_admin AS admin,
-        u.component_preferences->'contextstats' IS DISTINCT FROM 'false'::jsonb AS enabled
-      FROM users u JOIN web_sessions w ON w.user_id=u.id
-      WHERE u.id=${actor.userId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()`);
-    if (!owner) throw new LifecycleError('SESSION_EXPIRED', 401);
-    if (!owner.permitted) throw new LifecycleError('FORBIDDEN', 403);
-    if (!owner.enabled || !componentAvailable('contextstats')) return {disabled: true as const};
-
+  return readOwnerStats(actor.userId, cookieHash, async (tx, owner) => {
     const eligible = sql`
       SELECT sessions.id, sessions.task_id, sessions.project_id, sessions.mode,
         greatest(sessions.created_at,sessions.last_message_at) AS last_active FROM sessions
@@ -207,5 +195,5 @@ export async function readStatsForest(actor: Personal, cookieHash: string): Prom
       references.push({from: bridge.source_task_id, to: bridge.reader_task_id, type: 'task_bridge', revision: null});
     }
     return {tasks, references};
-  }, {isolationLevel: 'repeatable read', accessMode: 'read only'});
+  });
 }

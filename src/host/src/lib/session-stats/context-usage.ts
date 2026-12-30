@@ -1,8 +1,6 @@
-import { oidcMember } from '@/lib/oidc-access';
 import { sql } from 'drizzle-orm';
-import { componentAvailable } from '../component-settings';
-import { db } from '../db';
 import { LifecycleError } from '../session-writer-lock';
+import { readOwnerStats } from './enabled';
 import {
   contextThresholds as thresholds, contextPageSize, warningPageSize, type ContextUsage, type ContextWarning,
 } from './context-usage-contract';
@@ -124,17 +122,7 @@ export function contextMeasurements(ownerId: string, scope: Scope, options: {rec
  * the task at retrieval time so a later move cannot relabel past bandwidth. */
 export async function readContextUsage(ownerId: string, cookieHash: string, scope: Scope)
   : Promise<ContextUsage | {disabled: true}> {
-  return db.transaction(async tx => {
-    const [owner] = await tx.execute<{permitted: boolean; enabled: boolean; receipts: boolean}>(sql`
-      SELECT ${oidcMember()} AS permitted,
-        to_regclass('context_retrievals') IS NOT NULL AS receipts,
-        u.component_preferences->'contextstats' IS DISTINCT FROM 'false'::jsonb AS enabled
-      FROM users u JOIN web_sessions w ON w.user_id=u.id
-      WHERE u.id=${ownerId} AND w.id_hash=${cookieHash} AND w.expires_at>clock_timestamp()`);
-    if (!owner) throw new LifecycleError('SESSION_EXPIRED', 401);
-    if (!owner.permitted) throw new LifecycleError('FORBIDDEN', 403);
-    if (!owner.enabled || !componentAvailable('contextstats')) return {disabled: true as const};
-
+  return readOwnerStats(ownerId, cookieHash, async (tx, owner) => {
     const eligible = eligibleSession(ownerId);
     const {days, sessionId, taskId, warningPage, sessionPage, retrievalPage} = scope;
     if (sessionId || taskId) {
@@ -278,5 +266,5 @@ export async function readContextUsage(ownerId: string, cookieHash: string, scop
     if (share) reasons.push('share');
     const status: ContextUsage['status'] = !summary.requests ? 'unmeasured' : reasons.length ? 'warning' : 'measured';
     return {...summary, days, reasons, status};
-  }, {isolationLevel: 'repeatable read', accessMode: 'read only'});
+  }, {receipts: true});
 }
