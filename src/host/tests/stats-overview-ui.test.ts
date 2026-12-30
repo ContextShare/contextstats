@@ -1,9 +1,9 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EfficiencyMetrics, StatsOverview } from '../src/lib/stats-overview';
 import { Overview } from '../src/components/stats/overview';
-import { checkOverview, firstPage, overviewPath, timelineDays, timelinePath, timelineTask } from '../src/components/stats/query';
+import { checkOverview, firstPage, overviewPath, readStats, timelineDays, timelinePath, timelineTask } from '../src/components/stats/query';
 import { axisStep, linePath, projectLines, sectors, share, sumMeasured, utcDays } from '../src/components/stats/chart-data';
 import { estimateCost, figures } from '../src/components/stats/efficiency-data';
 import { detailHints, metricHints } from '../src/components/stats/display';
@@ -50,6 +50,55 @@ function sample(): StatsOverview {
     },
   };
 }
+
+describe('Private Stats reads', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('rejects a changed reader or superseded request even during body parsing', async () => {
+    const doc = {cookie: ''};
+    const controller = new AbortController();
+    const check = vi.fn();
+    const read = () => readStats('/api/v1/stats/forest', controller.signal, check);
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({tasks: [], references: []}));
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('fetch', fetch);
+    expect(await read()).toBe('forbidden');
+    doc.cookie = '__Host-pcp_csrf=first';
+    let token = 'admin';
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', {getItem: () => token});
+    expect(await read()).toBe('forbidden');
+    expect(fetch).not.toHaveBeenCalled();
+    token = '';
+    const first = await read();
+    expect(fetch).toHaveBeenCalledWith('/api/v1/stats/forest', {
+      signal: controller.signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    });
+    fetch.mockResolvedValueOnce({ok: true, json: async () => { doc.cookie = '__Host-pcp_csrf=other'; return {}; }});
+    expect(await read()).toBe('forbidden');
+    expect(typeof first === 'object' && !first.current()).toBe(true);
+    fetch.mockResolvedValueOnce({ok: true, json: async () => { controller.abort(); return {}; }});
+    expect(await read(), 'canceled while parsing').toBeUndefined();
+    expect(await read(), 'canceled before fetch').toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes inaccessible reports from offline and malformed replies', async () => {
+    vi.stubGlobal('document', {cookie: '__Host-pcp_csrf=first'});
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const read = () => readStats(overviewPath(7, firstPage), new AbortController().signal,
+      (data: StatsOverview) => checkOverview(data, 7, firstPage));
+    for (const [status, reason] of [[401,'expired'],[403,'forbidden'],[404,'missing']] as const) {
+      fetch.mockResolvedValueOnce(new Response(null, {status}));
+      expect(await read()).toBe(reason);
+    }
+    fetch.mockResolvedValueOnce(Response.json({disabled: true})).mockResolvedValueOnce(Response.json({})).mockRejectedValueOnce(Error());
+    expect(await read()).toBe('disabled');
+    expect(await read()).toBe('failed');
+    expect(await read()).toBe('failed');
+  });
+});
 
 describe('Stats overview projections', () => {
   it('keeps the task scope on timeline links and distinguishes malformed filters from absent ones', () => {
