@@ -8,8 +8,8 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. The shared controls and byte
-formatter require core 0.4.80 or newer in the 0.4 series.
+The plain build excludes these modules. The shared controls, byte
+formatter and rendering checks require core 0.4.81 or newer in the 0.4 series.
 
 The original implementation and history through
 [core 0.4.51](https://github.com/ContextShare/contextshare/tree/2b4b28f)
@@ -19,7 +19,7 @@ the packaged host tests against a disposable database.
 
 ## Library entry point
 
-Version 0.6.8 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.9 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session analytics
