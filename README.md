@@ -8,8 +8,8 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. The shared controls, byte
-formatter and rendering checks require core 0.4.84 or newer in the 0.4 series.
+The plain build excludes these modules. Host integration requires core
+`>=0.4.98 <0.5.0` for the shared CDK touch cards and table controls.
 
 The original implementation and history through
 [core 0.4.51](https://github.com/ContextShare/contextshare/tree/2b4b28f)
@@ -19,7 +19,7 @@ the packaged host tests against a disposable database.
 
 ## Library entry point
 
-Version 0.6.12 builds task forests, branch layouts and session timelines. It runs offline as
+Version 0.6.13 builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session analytics
@@ -35,8 +35,12 @@ Home to reset that column. This uses the same controls as Projects. The
 browser retains widths by column so changing the sort or page keeps them.
 Choose a measurement heading to rank sessions. The arrow marks the current
 ranking. The information button explains the measurement without sorting.
-On narrow screens the measurements appear beside their labels in each row.
-The timeline icon opens a recording and the chevron expands details.
+
+On narrow screens each session appears as a card. Tap a measurement to
+read its definition and see any reported breakdown. A recorded zero stays
+visible. Missing measurements stay off the card. Tap **Remote context**
+to reveal the link to retrieval history. The timeline icon opens the
+session timeline and the chevron expands **Details**.
 
 ## Context retrieval
 
@@ -45,7 +49,7 @@ Sessions missing input counts follow by remote response size, then total
 tokens and recent activity. **Only measured** hides sessions missing the
 selected value and keeps recorded zeros. Sorting by **Remote context**
 enables this filter and ranks response bytes over the selected dates.
-Open a size to see retrieval history. The separate **Remote context**
+On desktop, open a size to see retrieval history. The separate **Remote context**
 report also ranks receiving sessions with no recent messages. The report respects current
 ownership, including the owner of the task at the time of each request.
 Open **Details** for timing, tools, retries and recording checks. Sorting
