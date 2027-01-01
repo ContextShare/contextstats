@@ -1,11 +1,12 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import * as touchCards from '@cdk/touch-card';
 import { expectFragments, renderHtml } from './render-html';
 import type { EfficiencyMetrics, StatsOverview } from '../src/lib/stats-overview';
 import { Overview } from '../src/components/stats/overview';
-import { checkOverview, firstPage, overviewPath, readStats, timelineDays, timelinePath, timelineTask } from '../src/components/stats/query';
+import { checkOverview, contextPath, firstPage, overviewPath, readStats, timelineDays, timelinePath, timelineTask } from '../src/components/stats/query';
 import { axisStep, linePath, projectLines, sectors, share, sumMeasured, utcDays } from '../src/components/stats/chart-data';
 import { estimateCost, figures } from '../src/components/stats/efficiency-data';
-import { detailHints, metricHints } from '../src/components/stats/display';
+import { detailHints, metricHints, pageRange } from '../src/components/stats/display';
 
 const usage = { total: 100, input: 75, cached: 60, output: 25, reasoning: 10 };
 const missing = { total: null, input: null, cached: null, output: null, reasoning: null };
@@ -104,6 +105,11 @@ describe('Stats overview projections', () => {
     const url = new URL(timelinePath('session', 90, 'task:1'), 'https://pcp.test');
     expect(timelineTask(url.searchParams)).toBe('task:1');
     expect(timelineDays(url.searchParams)).toBe(90);
+    const context = new URL(contextPath('session&stats_task=other', 7, 'task:1'), 'https://pcp.test');
+    expect(context.searchParams.get('session')).toBe('session&stats_task=other');
+    expect(context.searchParams.get('stats_view')).toBe('context');
+    expect(timelineTask(context.searchParams)).toBe('task:1');
+    expect(timelineDays(context.searchParams)).toBe(7);
     expect(timelineTask(new URLSearchParams())).toBeUndefined();
     for (const id of ['', '.', '..', 'a/b', 'a%26b', 'a&stats_task=b', 'a&stats_task=a', 'x'.repeat(161)]) {
       expect(timelineTask(new URLSearchParams('stats_task=' + id))).toBeNull();
@@ -222,6 +228,9 @@ describe('Stats overview projections', () => {
   });
 
   it('sends sort and pagination to the server and accepts an enforced last page after a session disappears', () => {
+    expect(pageRange(1, 5, 5)).toBe('1–5');
+    expect(pageRange(3, 5, 2)).toBe('11–12');
+    expect(pageRange(2, 25, 1)).toBe('26–26');
     const byContext={...firstPage,sort:'context' as const,measured:true};
     expect(overviewPath(7, byContext)).toBe('/api/v1/stats?days=7&sort=context&order=desc&measured=1');
     const report={...sample(),...byContext,compared:1};
@@ -248,7 +257,18 @@ describe('Stats overview markup', () => {
   const render = (data: StatsOverview) =>
     renderHtml(Overview, { data, pending: false, change: vi.fn() });
 
-  it('separates column resizing, sorting and contextual help on desktop and keeps labels on narrow screens', () => {
+  function renderCards(data: StatsOverview) {
+    // Server rendering defaults to the desktop snapshot. Override just the
+    // breakpoint so these checks exercise the real CDK disclosure markup.
+    const layout = vi.spyOn(touchCards, 'useCards').mockReturnValue(true);
+    try {
+      return render(data).split('aria-label="Session comparison"')[1].split('<tbody')[1].split('</tbody>')[0];
+    } finally {
+      layout.mockRestore();
+    }
+  }
+
+  it('separates column resizing, sorting and contextual help on desktop without duplicate row controls', () => {
     const data = sample();
     data.sessions[0].usage = usage;
     const html = render(data);
@@ -260,17 +280,46 @@ describe('Stats overview markup', () => {
       expect(head).toContain('aria-label="Sort by ' + label.toLowerCase() + '"');
       expect(head).toContain('aria-label="About ' + label + '"');
       expect(head).toContain('role="separator" aria-label="Resize ' + label + ' column"');
-      if (label !== 'Session') expect(rows).toContain('aria-label="About ' + label + '"');
+      expect(rows).not.toContain('aria-label="About ' + label + '"');
     }
     expect(head).not.toContain('Resize Failures column');
     expect(head).toMatch(/aria-label="Sort by input tokens"[^]*?<\/button><span[^>]*><button[^>]*aria-label="About Input tokens"/);
     expectFragments(rows, 'aria-label="View timeline"', 'aria-label="Details"');
+    expect(rows).toContain('href="/dashboard?session=session%2Fexample&amp;stats=1&amp;stats_days=7&amp;stats_view=context"');
+    expect(rows).not.toContain('<summary');
     expect(rows).not.toContain('role="separator"');
     expect(html).not.toMatch(/How to read metrics|role="tooltip"|Input tokens include cached input|The median is the middle/);
     for (const label of ['session sorting', 'Only measured', 'Recorded tokens', 'Time by action', 'Token use',
       'Tokens by project', 'Efficiency', 'Time to first token', 'Rates per million tokens']) {
       expect(html).toContain('aria-label="About ' + label + '"');
     }
+  });
+
+  it('labels each touch measurement, explains the reported components and keeps the context link outside the disclosure button', () => {
+    const data = sample();
+    data.sessions[0].usage = usage;
+    const rows = renderCards(data);
+    expect(rows.match(/<summary\b/g)).toHaveLength(3);
+    expectFragments(rows, 'aria-label="About Last active"', 'aria-label="View timeline"', 'aria-label="Details"',
+      'Input tokens', 'Remote context', 'Total tokens', metricHints.input, metricHints.context, metricHints.tokens,
+      'Cached input · <strong>60</strong>', 'Output · <strong>25</strong>', 'Reasoning output · <strong>10</strong>');
+    const remote = rows.split('data-metric="context"')[1].split('</td>')[0];
+    expect(remote.split('</summary>')[0]).not.toContain('<a ');
+    expect(remote.split('</summary>')[1]).toContain('href="/dashboard?session=session%2Fexample&amp;stats=1&amp;stats_days=7&amp;stats_view=context"');
+  });
+
+  it('keeps measured zeros, partial totals and missing breakdowns distinct in touch cards', () => {
+    const data = sample();
+    const row = data.sessions[0];
+    row.usage = { ...missing, input: 0, cached: 0, total: 5 };
+    row.context_bytes = null;
+    row.wait_ms = 0;
+    row.partial = { ...noGaps, missing_total: 1 };
+    const rows = renderCards({ ...data, sort: 'waiting' });
+    expectFragments(rows, 'Cached input · <strong>0</strong>', 'Share of measured time · <strong>0%</strong>', 'Partial');
+    expect(rows).not.toMatch(/data-metric="context"|Output · <strong>|Reasoning output · <strong>/);
+    row.timed_ms = 0;
+    expect(renderCards({ ...data, sort: 'waiting' })).not.toContain('Share of measured time');
   });
 
   it('explains measurement scope, gaps and reported zeros even when a column is omitted', () => {
