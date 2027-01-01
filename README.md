@@ -19,7 +19,7 @@ the packaged host tests against a disposable database.
 
 ## Library entry point
 
-Version 0.6.13 builds task forests, branch layouts and session timelines. It runs offline as
+The library builds task forests, branch layouts and session timelines. It runs offline as
 JavaScript ESM with no dependencies.
 
 ## Session analytics
@@ -44,7 +44,13 @@ On narrow screens each session appears as a card. Tap a measurement to
 read its definition and see any reported breakdown. A recorded zero stays
 visible. Missing measurements stay off the card. Tap **Remote context**
 to reveal the link to retrieval history. The timeline icon opens the
-session timeline and the chevron expands **Details**.
+session timeline and the chevron expands **Details**. Paging buttons and the
+daily chart arrows use the same 44-pixel minimum on narrow screens.
+
+Session totals, search, the task forest and recording checks all verify
+which message a measurement describes. An imported key can supply a
+missing message key only when the session and message both match.
+An existing message key takes precedence.
 
 ## Context retrieval
 
