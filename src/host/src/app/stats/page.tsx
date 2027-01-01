@@ -4,9 +4,11 @@ import { ArrowDown, ArrowRight, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
+import { focus } from '@cdk/styles';
+import { touchTarget } from '@cdk/touch-card';
 import { SiteNav } from '@/components/site-nav';
 import { ContextHelp } from '@/components/context-help';
-import { link, panel, quiet } from '@/components/stats/display';
+import { link as baseLink, panel, quiet } from '@/components/stats/display';
 import { Overview } from '@/components/stats/overview';
 import { TaskForest } from '@/components/stats/forest';
 import { ContextUsagePanel, ContextUsageWindow } from '@/components/stats/context-usage';
@@ -16,6 +18,8 @@ import type { StatsOverview, StatsPage as PageQuery } from '@/lib/stats-overview
 import { refreshComponentSettings, useComponentEnabled } from '@/lib/use-component-settings';
 
 type Days = StatsOverview['days'];
+const pageTarget = touchTarget + ' [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11' + focus;
+const link = baseLink + ' ' + pageTarget;
 
 function Disabled() {
   return <div role="status" className={`${panel} p-5 text-sm`}>
@@ -52,7 +56,7 @@ export default function StatsPage() {
 
   return <>
     <SiteNav />
-    <main className="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-6 text-slate-950 dark:text-slate-50 sm:px-6">
+    <main className="min-w-0 w-full space-y-5 px-4 pb-12 pt-6 text-slate-950 dark:text-slate-50 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Stats</h1>
         <div className="flex flex-wrap gap-x-4">
@@ -65,14 +69,14 @@ export default function StatsPage() {
       </header>
       {!visible ? null : failed ? <p role="alert" className="text-sm">
         Unable to load Stats. Account settings are unavailable.{' '}
-        <button type="button" className="underline" onClick={refreshComponentSettings}>Retry</button>
+        <button type="button" className={pageTarget + ' underline'} onClick={refreshComponentSettings}>Retry</button>
       </p> : !settings ? <p role="status" className={quiet}>Checking access…</p>
         : !settings.editable ? <p role="status">Sign in with a Casdoor account to see personal Stats.</p>
         : !available ? <p role="status">Stats is unavailable on this server.</p>
         : !enabled ? <Disabled /> : <ContextUsageWindow.Provider value={{ days, refresh }}>
           <TaskForest />
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center">
+            <div className="flex items-center max-lg:[&_button]:size-11 [@media(pointer:coarse)]:[&_button]:size-11">
               <h2 id="session-analytics" className="scroll-mt-20 text-xl font-semibold">Session analytics</h2>
               <ContextHelp label="Session analytics" help="Personal, unarchived sessions active during the selected days. Totals include full sessions across all pages. Remote context uses request dates." />
             </div>
@@ -86,14 +90,14 @@ export default function StatsPage() {
                       setQuery(old => ({...old,page:1}));
                     }
                   }}
-                  className={`min-h-9 flex-1 whitespace-nowrap rounded-md px-2 text-xs font-medium sm:px-3 sm:text-sm ${days === value
+                  className={`${pageTarget} min-h-9 flex-1 whitespace-nowrap rounded-md px-2 text-xs font-medium sm:px-3 sm:text-sm ${days === value
                     ? 'bg-white text-sky-800 shadow-sm dark:bg-slate-950 dark:text-sky-300'
                     : 'text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white'}`}>
                   {value} days
                 </button>)}
               </div>
               <button type="button" aria-label="Refresh stats" title="Refresh stats"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                className={'inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800' + focus}
                 onClick={() => setRefresh(n => n + 1)}>
                 <RefreshCw size={17} aria-hidden />
               </button>
