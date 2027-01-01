@@ -221,10 +221,10 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-1">
-          {sorting.select('Sort sessions', field+' '+touchTarget)}
+          {sorting.select('Sort sessions', field)}
           <ContextHelp label="session sorting" help={metricHints[sort]} />
         </div>
-        {sorting.direction(control+' '+touchTarget)}
+        {sorting.direction(control)}
         {byContext && <div className="inline-flex items-center">
           <label className={touchTarget+' inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}>
             <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
@@ -234,7 +234,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
           <ContextHelp label="Only measured" help={detailHints.measured} />
         </div>}
         {total > 10 && <label className={'flex items-center gap-2 text-sm ' + quiet}>Rows
-          <select aria-label="Sessions per page" value={limit} aria-disabled={pending} className={field+' '+touchTarget}
+          <select aria-label="Sessions per page" value={limit} aria-disabled={pending} className={field}
             onChange={event => request({ limit: Number(event.target.value) as StatsPage['limit'] })}>
             {[10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
           </select>
@@ -260,7 +260,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
     </Table>}
     {pages>1 && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-3 sm:px-5 dark:border-slate-800">
       <Pager label="Session" edges page={page} total={total} limit={limit} busy={pending}
-        buttonClassName={control+' '+touchTarget} change={page => request({page})} />
+        buttonClassName={control} change={page => request({page})} />
     </footer>}
   </section>;
 }

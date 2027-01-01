@@ -1,4 +1,5 @@
 import { panel as surface } from '@cdk/styles';
+import { touchTarget } from '@cdk/touch-card';
 import type { StatsSort } from '@/lib/stats-overview';
 
 export { quiet } from '@cdk/styles';
@@ -20,7 +21,7 @@ export function duration(ms: number | null) {
   return count(Math.floor(ms / 3600000)) + 'h ' + Math.floor(ms % 3600000 / 60000) + 'm';
 }
 
-export const field = 'min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50';
+export const field = touchTarget + ' min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50';
 export const control = field + ' inline-flex shrink-0 items-center justify-center gap-1.5 font-medium hover:bg-slate-100 disabled:cursor-default disabled:opacity-50 dark:hover:bg-slate-800';
 export const active = 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200';
 export const sessionCount = (total: number) => count(total) + (total === 1 ? ' session' : ' sessions');

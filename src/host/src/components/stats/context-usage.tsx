@@ -104,7 +104,7 @@ function ReportPage({ label, pagerLabel = label, page, limit, shown, total, pend
     </h4>
     {children}
     <Pager label={pagerLabel} page={page} total={total} limit={limit}
-      busy={pending} buttonClassName={control+' '+touchTarget} change={change} />
+      busy={pending} buttonClassName={control} change={change} />
   </div>;
 }
 
