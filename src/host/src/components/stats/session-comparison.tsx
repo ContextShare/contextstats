@@ -3,14 +3,15 @@ import { ChartNoAxesGantt, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionInsight, StatsOverview, StatsPage, StatsSort } from '@/lib/stats-overview';
 import { measures, share } from './chart-data';
-import { contextSize, control, count, detailHints, duration, field, metricHints, panel, quiet, sessionCount } from './display';
+import { contextSize, control, count, detailHints, duration, field, metricHints, pageRange, panel, quiet, sessionCount } from './display';
 import { ContextHelp } from '@/components/context-help';
 import { Table } from '@cdk/table';
 import { sortControls } from '@cdk/sort';
 import { Pager } from '@cdk/pager';
+import { TouchDetail, touchCard, touchHeading, touchTarget, useCards } from '@cdk/touch-card';
 import { PartialTokenCoverage } from './partial-usage';
 import { ContextUsagePanel } from './context-usage';
-import { timelinePath } from './query';
+import { contextPath, timelinePath } from './query';
 import type { SessionHealth } from '@/lib/session-health/contract';
 import { outcomes } from '@/components/session-health/summary';
 import { useHealth } from '@/components/session-health/use-health';
@@ -32,6 +33,22 @@ const tokenDetails = ['cached', 'output', 'reasoning'] as const;
 const formatMetric = (id: Exclude<Metric,'context'>, value: number | null) =>
   id === 'timed' || id === 'waiting' ? duration(value) : count(value);
 
+function Breakdown({ id, session }: { id: Metric; session: SessionInsight }) {
+  const { usage, wait_ms, timed_ms } = session;
+  // Use the reported components directly. Partial totals cannot establish
+  // a missing output count or how much of the input was uncached.
+  if (id === 'input' && usage.cached !== null)
+    return <p className="mt-1">{measures.cached} · <strong>{count(usage.cached)}</strong></p>;
+  if (id === 'tokens') return <>
+    {usage.output !== null && <p className="mt-1">{measures.output} · <strong>{count(usage.output)}</strong></p>}
+    {usage.reasoning !== null && <p className="mt-1">{measures.reasoning} · <strong>{count(usage.reasoning)}</strong></p>}
+  </>;
+  if (id === 'timed' && wait_ms !== null)
+    return <p className="mt-1">{labels.waiting} · <strong>{duration(wait_ms)}</strong></p>;
+  const percent = id === 'waiting' && share(wait_ms, timed_ms);
+  return percent ? <p className="mt-1">Share of measured time · <strong>{percent}</strong></p> : null;
+}
+
 function Signal({label, description}: {label: string; description: string}) {
   return <span className="relative mt-1 block text-xs font-normal" data-session-health>
     <ContextHelp text label={label} help={description} />
@@ -49,10 +66,10 @@ function Signals({data}: {data: SessionHealth}) {
   </>;
 }
 
-function SessionRow({ session, days, expanded, toggle, health, visible }: {
+function SessionRow({ session, days, expanded, toggle, health, visible, cards }: {
   days: StatsOverview['days'];
   session: SessionInsight; expanded: boolean; toggle: () => void; health?: SessionHealth;
-  visible: Metric[];
+  visible: Metric[]; cards: boolean;
 }) {
   const label = useId();
   const details = useId();
@@ -67,61 +84,67 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
   ].filter(([,value]) => value !== 'Unmeasured') : [];
   const active = new Date(last_active);
   return <>
-    <tr role="row" className="grid grid-cols-3 items-start gap-y-3 border-t border-slate-200 p-3 text-xs tabular-nums dark:border-slate-800 sm:px-5 lg:table-row lg:hover:bg-slate-50 dark:lg:hover:bg-slate-800/50">
-      <th scope="row" role="rowheader" className="col-span-3 min-w-0 text-left [overflow-wrap:anywhere] lg:py-3 lg:pl-5 lg:pr-2">
-        <h3 id={label} className={'text-sm font-semibold ' + (expanded ? '' : 'line-clamp-2')} dir="auto">{title}</h3>
+    <tr role="row" className={touchCard + ' grid grid-cols-1 items-start gap-x-2 text-xs tabular-nums min-[420px]:grid-cols-[minmax(0,1fr)_auto] lg:table-row lg:border-t lg:border-slate-200 lg:hover:bg-slate-50 dark:lg:border-slate-800 dark:lg:hover:bg-slate-800/50'}>
+      <th scope="row" role="rowheader" className="min-w-0 text-left [overflow-wrap:anywhere] max-lg:self-center lg:py-3 lg:pl-5 lg:pr-2">
+        <h3 id={label} className={touchHeading + ' lg:text-sm lg:font-semibold ' + (expanded ? '' : 'line-clamp-2')} dir="auto">{title}</h3>
         {session.project_name && <span dir="auto" className={'mt-1 font-normal ' + quiet + (expanded ? ' block' : ' line-clamp-1')}>
           {session.project_name}
         </span>}
         {health && <Signals data={health} />}
       </th>
-      <td role="cell" className={'col-span-3 min-w-0 text-left lg:px-1 lg:py-3 ' + quiet}>
-        <span className="lg:hidden">Active<ContextHelp label={labels.recent} help={metricHints.recent} /> </span>
-        <time dateTime={last_active}>
+      <td role="cell" className={'min-w-0 max-lg:flex max-lg:items-center min-[420px]:max-lg:text-right lg:px-1 lg:py-3 ' + quiet}>
+        <time dateTime={last_active} className="min-[420px]:max-lg:max-w-24 [overflow-wrap:anywhere]">
+          <span className="sr-only lg:hidden">Last active </span>
           {active.toLocaleDateString(undefined, { dateStyle: 'medium' })}{' '}
-          <span className="lg:mt-1 lg:block">{active.toLocaleTimeString(undefined, { timeStyle: 'short' })}</span>
+          <span className="min-[420px]:block lg:mt-1">{active.toLocaleTimeString(undefined, { timeStyle: 'short' })}</span>
         </time>
+        {cards && <ContextHelp label={labels.recent} help={metricHints.recent} />}
       </td>
       {visible.map(id => {
         const value = metrics[id](session);
-        return <td key={id} role="cell" data-metric={id}
-          className={'min-w-0 pr-1 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right ' +
-            (value === null ? 'hidden lg:table-cell' : '')}>
-          <span className={'mb-1 flex items-center text-[11px] tracking-tight min-[380px]:text-xs min-[380px]:tracking-normal lg:hidden ' + quiet}>
-            <span>{labels[id]}</span><ContextHelp label={labels[id]} help={metricHints[id]} />
-          </span>
-          {value === null ? <span className={quiet} title="No measurement reported">
+        const cell = 'col-span-full min-w-0 text-left [overflow-wrap:anywhere] lg:px-1 lg:py-3 lg:text-right';
+        if (value === null) return <td key={id} role="cell" data-metric={id} className={cell+' hidden lg:table-cell'}>
+          <span className={quiet} title="No measurement reported">
             <span aria-hidden>—</span><span className="sr-only">No measurement reported</span>
-          </span> : id === 'context' ? <Link prefetch={false} href={timelinePath(session.id,days)+'&stats_view=context'}
-            className="font-medium text-sky-800 hover:underline dark:text-sky-300" aria-describedby={label}>
-            {contextSize(value)}
-          </Link> : <span className={id === 'failures' && value ? 'font-semibold text-rose-700 dark:text-rose-300' : 'font-medium'}>
-            {formatMetric(id, value)}
-          </span>}
-          {id === 'tokens' && value !== null && session.partial.missing_total > 0 &&
+          </span>
+        </td>;
+        const amount = id === 'context' ? contextSize(value) : formatMetric(id, value);
+        const display = <>
+          <span className={id === 'failures' && value ? 'font-semibold text-rose-700 dark:text-rose-300' : 'lg:font-medium'}>{amount}</span>
+          {id === 'tokens' && session.partial.missing_total > 0 &&
             <span className="block text-[11px] text-amber-800 dark:text-amber-300">Partial</span>}
+        </>;
+        const context = id === 'context' && <Link prefetch={false} href={contextPath(session.id, days)}
+          className={touchTarget + ' font-medium text-sky-800 hover:underline dark:text-sky-300 max-lg:inline-flex max-lg:items-center max-lg:underline'}
+          aria-describedby={label}>{amount}</Link>;
+        return <td key={id} role="cell" data-metric={id} className={cell}>
+          {cards ? <TouchDetail label={labels[id]} value={display}>
+            <p>{metricHints[id]}</p>
+            <Breakdown id={id} session={session} />
+            {context && <p>View context history for {context}</p>}
+          </TouchDetail> : context || display}
         </td>;
       })}
-      <td role="cell" className="col-span-3 lg:py-1 lg:pl-1 lg:pr-4">
-        <div className="flex items-center gap-1 lg:justify-end">
+      <td role="cell" className="col-span-full max-lg:border-t max-lg:border-slate-200 max-lg:dark:border-slate-700 lg:py-1 lg:pl-1 lg:pr-4">
+        <div className="flex items-center justify-end gap-1">
           <Link href={timelinePath(session.id, days)} prefetch={false}
-            className="inline-flex size-10 items-center justify-center rounded text-sky-800 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-950"
+            className={touchTarget + ' inline-flex size-10 items-center justify-center rounded text-sky-800 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-950'}
             title="View timeline" aria-label="View timeline" aria-describedby={label}>
             <ChartNoAxesGantt size={18} aria-hidden />
           </Link>
           <button type="button" aria-expanded={expanded} aria-controls={details} aria-describedby={label} aria-label="Details"
             title={expanded ? 'Hide details' : 'Show details'}
-            className={'inline-flex size-10 items-center justify-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 ' + quiet}
+            className={touchTarget + ' inline-flex size-10 items-center justify-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 ' + quiet}
             onClick={toggle}><ChevronDown size={18} aria-hidden className={expanded ? 'rotate-180' : ''} /></button>
         </div>
       </td>
     </tr>
     <tr id={details} hidden={!expanded} role="row" className={expanded ? 'block lg:table-row' : 'hidden'}>
-      <td role="cell" colSpan={visible.length + 3} className="block px-3 pb-3 lg:table-cell lg:px-5">
+      <td role="cell" colSpan={visible.length + 3} className="block pb-3 lg:table-cell lg:px-5">
         {expanded && <div role="region" aria-labelledby={label} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
-          {!!extra.length && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+          {!!extra.length && <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-4 lg:grid-cols-6">
             {extra.map(([name, value, hint]) => <div key={name}>
-              <dt className={'flex items-center text-xs ' + quiet}><span>{name}</span><ContextHelp label={name} help={hint} /></dt>
+              <dt className={'flex items-center text-xs [overflow-wrap:anywhere] ' + quiet}><span>{name}</span><ContextHelp label={name} help={hint} /></dt>
               <dd className="mt-1 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{value}</dd>
             </div>)}
           </dl>}
@@ -129,7 +152,7 @@ function SessionRow({ session, days, expanded, toggle, health, visible }: {
           <ContextUsagePanel sessionId={session.id} />
           {health && !health.verified && <p className={'mt-3 text-xs leading-5 ' + quiet}>
             No sync receipt.{' '}
-            <Link className="underline" prefetch={false} href={'/settings?session='+encodeURIComponent(session.id)+'#diagnostics'}>Check sync</Link>
+            <Link className={touchTarget+' inline-flex items-center underline'} prefetch={false} href={'/settings?session='+encodeURIComponent(session.id)+'#diagnostics'}>Check sync</Link>
           </p>}
         </div>}
       </td>
@@ -145,6 +168,7 @@ export type ComparisonProps = {
 
 export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const { sessions, page, limit, sort, order, measured } = data;
+  const cards = useCards();
   const total = data.compared ?? data.total;
   const byContext = sort==='input' || sort==='context';
   const sorting = sortControls<StatsSort>({
@@ -169,7 +193,6 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const jump = useRef(false);
   const pages = Math.ceil(total / limit);
-  const start = (page - 1) * limit;
   useEffect(() => {
     // The initial URL can arrive before the private report has loaded.
     if (location.hash==='#compare-sessions' && window.scrollY === 0)
@@ -187,23 +210,23 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
     jump.current = next.page !== undefined;
     change({ limit, sort, order, measured, page: 1, ...next });
   }
-  return <section className={panel} aria-labelledby="compare-sessions">
-    <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-      <div>
-        <h2 id="compare-sessions" ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold">Compare sessions</h2>
-        <p role="status" className={'mt-1 text-xs ' + quiet}>{pending ? 'Updating sessions…' :
+  return <section className={panel+' max-lg:[&_button]:min-h-11 max-lg:[&_button]:min-w-11'} aria-labelledby="compare-sessions">
+    <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-5 lg:py-4">
+      <div className="max-lg:flex max-lg:w-full max-lg:flex-wrap max-lg:items-center max-lg:justify-between max-lg:gap-2">
+        <h2 id="compare-sessions" ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold max-lg:text-lg">Compare sessions</h2>
+        <p role="status" className="text-xs max-lg:rounded-full max-lg:bg-teal-50 max-lg:px-2.5 max-lg:py-1 max-lg:text-teal-900 max-lg:dark:bg-teal-950 max-lg:dark:text-teal-100 lg:mt-1 lg:text-slate-600 lg:dark:text-slate-400">{pending ? 'Updating sessions…' :
           total === 0 ? 'No measurements for this window' :
-          (pages > 1 ? count(start + 1) + '–' + count(start + sessions.length) + ' of ' : '') +
+          (pages > 1 ? pageRange(page, limit, sessions.length) + ' of ' : '') +
           sessionCount(total)}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-1">
-          {sorting.select('Sort sessions', field)}
+          {sorting.select('Sort sessions', field+' '+touchTarget)}
           <ContextHelp label="session sorting" help={metricHints[sort]} />
         </div>
-        {sorting.direction(control)}
+        {sorting.direction(control+' '+touchTarget)}
         {byContext && <div className="inline-flex items-center">
-          <label className={'inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}>
+          <label className={touchTarget+' inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm ' + quiet}>
             <input type="checkbox" className="h-4 w-4 accent-sky-700" checked={!!measured} disabled={pending}
               onChange={event=>request({measured:event.target.checked})} />
             Only measured
@@ -211,7 +234,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
           <ContextHelp label="Only measured" help={detailHints.measured} />
         </div>}
         {total > 10 && <label className={'flex items-center gap-2 text-sm ' + quiet}>Rows
-          <select aria-label="Sessions per page" value={limit} aria-disabled={pending} className={field}
+          <select aria-label="Sessions per page" value={limit} aria-disabled={pending} className={field+' '+touchTarget}
             onChange={event => request({ limit: Number(event.target.value) as StatsPage['limit'] })}>
             {[10, 25, 50].map(n => <option key={n} value={n}>{n}</option>)}
           </select>
@@ -221,7 +244,7 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
     {total>0 && <Table label="Session comparison" busy={pending} storageKey="pcp_stats_columns"
       className={'block w-full table-fixed text-left lg:table ' + (pending ? 'opacity-60' : '')}
       headClassName="hidden bg-slate-50 text-xs lg:table-header-group dark:bg-slate-950"
-      bodyClassName="block lg:table-row-group"
+      bodyClassName="block max-lg:space-y-2.5 max-lg:px-3 max-lg:pb-3 lg:table-row-group"
       caption={<>Sorted by {labels[sort].toLowerCase()}, {order === 'asc' ? 'ascending' : 'descending'}.</>}
       columns={[
         ...columns.map((column, i) => ({
@@ -231,13 +254,13 @@ export function SessionComparison({ data, pending, change }: ComparisonProps) {
         })),
         { key: 'actions', label: 'Session actions', initial: 112, min: 104, header: <span className="sr-only">Session actions</span> },
       ]}>
-      {sessions.map(session => <SessionRow key={session.id} session={session} visible={visible} expanded={expanded === session.id}
+      {sessions.map(session => <SessionRow key={session.id} session={session} visible={visible} cards={cards} expanded={expanded === session.id}
         days={data.days} health={health.items?.get(session.id)}
         toggle={() => setExpanded(expanded === session.id ? null : session.id)} />)}
     </Table>}
     {pages>1 && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-3 sm:px-5 dark:border-slate-800">
       <Pager label="Session" edges page={page} total={total} limit={limit} busy={pending}
-        buttonClassName={control} change={page => request({page})} />
+        buttonClassName={control+' '+touchTarget} change={page => request({page})} />
     </footer>}
   </section>;
 }

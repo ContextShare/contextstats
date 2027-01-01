@@ -1,17 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Pager } from '@cdk/pager';
+import { touchTarget } from '@cdk/touch-card';
 import { ContextHelp } from '@/components/context-help';
 import {
   contextKinds, contextLevels, contextThresholds as limits, warningPageSize, contextPageSize,
   type BootstrapUsage, type ContextUsage, type ContextWarning, type ContextWarningRow, type ContextRetrieval,
 } from '@/lib/session-stats/context-usage-contract';
 import { share } from './chart-data';
-import { contextSize, control, count, coverage, link, panel, quiet, sessionCount } from './display';
-import { timelinePath, useStatsRead } from './query';
+import { contextSize, control, count, coverage, link, pageRange, panel, quiet, sessionCount } from './display';
+import { contextPath, timelinePath, useStatsRead } from './query';
 
 // Keep the forest selection intact when the owner changes the reporting window.
 type ReportWindow = { days: number; refresh: number; taskId?: string | null };
@@ -83,7 +84,11 @@ function Evidence({ row }: { row: ContextWarningRow }) {
 
 type Pages = {value: ContextUsage; single: boolean; taskId?: string; pending: boolean; change: (page: number) => void};
 
-function usePageHeading(page?: number) {
+// Each report owns a separate page and focus target. Only move focus when
+// that report's server response has actually changed pages.
+function ReportPage({ label, pagerLabel = label, page, limit, shown, total, pending, change, children, inlineCount }: Pick<Pages, 'pending' | 'change'> & {
+  label: string; pagerLabel?: string; page: number; limit: number; shown: number; total: number; children: ReactNode; inlineCount?: boolean;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(page);
   useEffect(() => {
@@ -92,32 +97,34 @@ function usePageHeading(page?: number) {
     heading.current?.focus({preventScroll:true});
     heading.current?.scrollIntoView({block:'nearest'});
   }, [page]);
-  return heading;
+  const range = pageRange(page, limit, shown) + ' of ' + count(total);
+  return <div role="group" aria-label={label} aria-busy={pending} className="pt-2">
+    <h4 ref={heading} tabIndex={-1} className={'scroll-mt-24 font-semibold ' + (inlineCount ? '' : 'flex flex-wrap justify-between gap-x-2')}>
+      {label}{inlineCount ? ' · ' + range : total > limit && <span className={quiet}>{range}</span>}
+    </h4>
+    {children}
+    <Pager label={pagerLabel} page={page} total={total} limit={limit}
+      busy={pending} buttonClassName={control+' '+touchTarget} change={change} />
+  </div>;
 }
 
 function FlaggedSessions({ value, single, taskId, pending, change }: Pages) {
   const { warning_page: data, warning_sessions: total } = value;
-  const heading = usePageHeading(data?.page);
   if (!data?.items.length) return null;
   if (single) return <div className="py-1"><Evidence row={data.items[0]} /></div>;
-  const start = (data.page - 1) * warningPageSize;
-  return <div role="group" aria-label="Flagged sessions" aria-busy={pending} className="pt-2">
-    <h4 ref={heading} tabIndex={-1} className="scroll-mt-24 font-semibold">
-      Flagged sessions · {count(start+1)}–{count(start+data.items.length)} of {count(total)}
-    </h4>
+  return <ReportPage label="Flagged sessions" pagerLabel="Flagged session" inlineCount page={data.page}
+    total={total} limit={warningPageSize} shown={data.items.length} pending={pending} change={change}>
     <ul className="divide-y divide-slate-200 dark:divide-slate-700">
       {data.items.map(row => <li key={row.session_id} className="min-w-0 pb-2">
         <Link href={timelinePath(row.session_id, value.days, taskId)} prefetch={false}
-          className={link+' w-full flex-wrap justify-between gap-x-2 gap-y-0 py-1 text-left'}>
+          className={link+' '+touchTarget+' w-full flex-wrap justify-between gap-x-2 gap-y-0 py-1 text-left'}>
           <bdi className="min-w-0 max-w-full">{row.title || row.session_id}</bdi>
           <span className="text-xs">Full timeline →</span>
         </Link>
         <Evidence row={row} />
       </li>)}
     </ul>
-    <Pager label="Flagged session" page={data.page} total={total} limit={warningPageSize}
-      busy={pending} buttonClassName={control} change={change} />
-  </div>;
+  </ReportPage>;
 }
 
 function Optimizations({data}: {data: ContextUsage}) {
@@ -153,7 +160,7 @@ function RetrievalRow({row}: {row: ContextRetrieval}) {
   ] as const;
   return <li>
     <details className="py-1">
-      <summary className="min-h-10 cursor-pointer py-1 marker:text-slate-400">
+      <summary className={touchTarget+' min-h-10 cursor-pointer py-1 marker:text-slate-400'}>
         <span className="inline-flex w-[calc(100%-1rem)] flex-wrap items-baseline justify-between gap-x-3 align-top">
           <span className="flex flex-wrap items-baseline gap-x-2">
             <time className={quiet} dateTime={row.requested_at}>{time.toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'})}</time>
@@ -192,18 +199,14 @@ function Retrievals({value, single, taskId, pending, change}: Pages) {
   const history = value.retrieval_page;
   const sessions = value.session_page;
   const data = history ?? sessions;
-  const heading = usePageHeading(data?.page);
   if (!data?.items.length) return null;
-  const start = (data.page-1) * contextPageSize;
   const total = single ? value.requests : value.home_sessions;
   const label = single ? 'Retrieval history' : 'Sessions by response size';
-  return <div className="pt-2" role="group" aria-label={label} aria-busy={pending}>
-    <h4 ref={heading} tabIndex={-1} className="flex flex-wrap justify-between gap-x-2 scroll-mt-24 font-semibold">
-      {label}{total>contextPageSize && <span className={quiet}>{count(start+1)}–{count(start+data.items.length)} of {count(total)}</span>}
-    </h4>
-    <ol className="divide-y divide-slate-200 dark:divide-slate-700">
+  return <ReportPage label={label} page={data.page} total={total} limit={contextPageSize}
+    shown={data.items.length} pending={pending} change={change}>
+    <ol start={(data.page-1)*contextPageSize+1} className="divide-y divide-slate-200 dark:divide-slate-700">
       {sessions?.items.map(row => <li key={row.session_id}>
-        <Link href={timelinePath(row.session_id,value.days,taskId)+'&stats_view=context'} prefetch={false}
+        <Link href={contextPath(row.session_id,value.days,taskId)} prefetch={false}
           className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-1 hover:bg-slate-50 dark:hover:bg-slate-800">
           <span className="min-w-0 py-1">
             <bdi className="line-clamp-2 text-sm font-medium text-sky-800 hover:underline dark:text-sky-300">{row.title || row.session_id}</bdi>
@@ -220,9 +223,7 @@ function Retrievals({value, single, taskId, pending, change}: Pages) {
       </li>)}
       {history?.items.map((row,i) => <RetrievalRow key={data.page+'-'+row.requested_at+'-'+i} row={row} />)}
     </ol>
-    <Pager label={label} page={data.page} total={total} limit={contextPageSize}
-      busy={pending} buttonClassName={control} change={change} />
-  </div>;
+  </ReportPage>;
 }
 
 function Metrics(props: Pages & {primary: Pages}) {

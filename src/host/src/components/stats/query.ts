@@ -73,6 +73,10 @@ export function timelinePath(sessionId: string, days: number, taskId?: string) {
   return path + range + (taskId ? '&stats_task=' + encodeURIComponent(taskId) : '');
 }
 
+export function contextPath(sessionId: string, days: number, taskId?: string) {
+  return timelinePath(sessionId, days, taskId) + '&stats_view=context';
+}
+
 // Distinguish a malformed filter from an intentionally unfiltered report.
 export function timelineTask(query: Pick<URLSearchParams, 'getAll'>) {
   const values = query.getAll('stats_task');

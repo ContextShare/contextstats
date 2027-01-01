@@ -7,6 +7,11 @@ export const panel = surface + ' shadow-sm';
 export const link = 'inline-flex min-h-10 items-center gap-1.5 rounded text-sm font-medium text-sky-700 hover:underline dark:text-sky-300';
 export const count = (value: number | null) => value == null ? 'Unmeasured' : value.toLocaleString();
 
+export function pageRange(page: number, limit: number, shown: number) {
+  const start = (page - 1) * limit;
+  return count(start + 1) + '–' + count(start + shown);
+}
+
 export function duration(ms: number | null) {
   if (ms == null) return 'Unmeasured';
   if (ms < 1000) return count(ms) + ' ms';
