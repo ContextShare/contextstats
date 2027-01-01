@@ -24,6 +24,10 @@ JavaScript ESM with no dependencies.
 
 ## Session analytics
 
+Stats uses the available window width. Under **Session analytics**, choose
+the last 7, 30 or 90 days. Select **Compare sessions** to jump directly
+to the table or cards.
+
 Hover, focus or tap an information icon to see the definition of a measurement.
 Escape, a second tap or a click outside dismisses it. The session activity
 labels and timeline lane names also explain their measurements. The timeline
