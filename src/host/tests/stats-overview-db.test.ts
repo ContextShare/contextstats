@@ -385,7 +385,11 @@ postgresSuite('overview', 'personal Stats overview (isolated PostgreSQL)', datab
     await raw`UPDATE messages SET external_message_id=NULL WHERE id='m-original'`;
     expect(await total()).toBeNull();
     await raw`INSERT INTO message_sync_keys(session_id, external_id, message_id)
-      VALUES ('original', ${hash('original') + ':1'}, 'm-original')`;
+      VALUES ('another', ${hash('original') + ':1'}, 'm-original')`;
+    expect(await total()).toBeNull();
+    await raw`UPDATE message_sync_keys SET session_id='original',message_id='m-another' WHERE message_id='m-original'`;
+    expect(await total()).toBeNull();
+    await raw`UPDATE message_sync_keys SET message_id='m-original' WHERE message_id='m-another'`;
     expect(await total()).toBe(4);
     await raw`UPDATE messages SET external_message_id=${hash('new') + ':2'} WHERE id='m-original'`;
     expect(await total()).toBeNull();
