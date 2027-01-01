@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { matchesMessageKey } from '../../extensions/stats/evidence';
 import { visibleSessionsFilter } from '../session-access';
 import { readOwnerStats } from './enabled';
 import { approvedTaskBridgePairs } from '@features/approval/stats';
@@ -84,9 +85,7 @@ const taskSignals = sql`
     FROM (
       SELECT s.state, s.sequence, max(s.sequence) OVER () AS newest, m.id IS NOT NULL AS anchored
       FROM session_stats s LEFT JOIN messages m ON m.id=s.message_id AND m.session_id=s.session_id
-        AND (m.external_message_id=s.message_key OR (m.external_message_id IS NULL AND EXISTS (
-          SELECT 1 FROM message_sync_keys k WHERE k.session_id=m.session_id
-            AND k.message_id=m.id AND k.external_id=s.message_key)))
+        AND ${matchesMessageKey(sql`s.message_key`)}
       WHERE s.session_id=e.id AND s.kind='round'
     ) rounds
   ) r

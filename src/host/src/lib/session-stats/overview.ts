@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { matchesMessageKey } from '../../extensions/stats/evidence';
 import { decisionWaitsBySession, sessionsWithDecisions } from '@features/approval/stats';
 import { visibleSessionsFilter } from '../session-access';
 import { readOwnerStats } from './enabled';
@@ -64,10 +65,7 @@ export async function readStatsOverview(actor: Personal, cookieHash: string, day
         coalesce(s.total_tokens::bigint, s.input_tokens::bigint + s.output_tokens) AS total_tokens
       FROM session_stats s JOIN messages m ON m.id=s.message_id AND m.session_id=s.session_id
       JOIN cohort c ON c.id=s.session_id
-      WHERE (m.external_message_id=s.message_key OR
-          (m.external_message_id IS NULL AND EXISTS (
-            SELECT 1 FROM message_sync_keys k WHERE k.session_id=m.session_id
-              AND k.message_id=m.id AND k.external_id=s.message_key)))
+      WHERE ${matchesMessageKey(sql`s.message_key`)}
       UNION ALL
       SELECT session_id, 'decision', 'complete', NULL, NULL, 'decision', start_ms, end_ms, NULL, NULL, NULL, NULL, NULL
       FROM jsonb_to_recordset(${JSON.stringify(decisions)}::text::jsonb)

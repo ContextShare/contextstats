@@ -1,6 +1,7 @@
 import { oidcMember } from '@/lib/oidc-access';
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { matchesMessageKey } from '../../extensions/stats/evidence';
 import { db } from '../db';
 import { decisionWaitsBySession } from '@features/approval/stats';
 import { accountDevice, type Connection } from '../plugin-auth';
@@ -128,15 +129,9 @@ async function eventPage(tx: LifecycleTx, actor: UiActor, sessionId: string, aft
     .leftJoin(sessionStats, and(
       eq(sessionStats.sessionId, sessions.id), visible,
       after ? gt(sessionStats.eventKey, after) : undefined,
-      sql`EXISTS (
-        SELECT 1 FROM messages m
-        WHERE m.id = ${sessionStats.messageId} AND m.session_id = ${sessionStats.sessionId}
-          AND (m.external_message_id = ${sessionStats.messageKey}
-            OR (m.external_message_id IS NULL AND EXISTS (
-              SELECT 1 FROM message_sync_keys k WHERE k.message_id = m.id
-                AND k.session_id = m.session_id AND k.external_id = ${sessionStats.messageKey}
-            )))
-      )`,
+      sql`EXISTS (SELECT 1 FROM messages m
+        WHERE m.id=${sessionStats.messageId} AND m.session_id=${sessionStats.sessionId}
+          AND ${matchesMessageKey(sessionStats.messageKey)})`,
     ))
     .where(eq(sessions.id, sessionId))
     .orderBy(asc(sessionStats.eventKey)).limit(STATS_PAGE_SIZE + 1);
